@@ -1,0 +1,23 @@
+{
+  "is_simulated": true,
+  "sample_size": {
+    "injections": 12,
+    "normal_windows": 12,
+    "total_scored_samples": 72
+  },
+  "confusion_matrix": {
+    "tp": 36,
+    "fp": 25,
+    "tn": 11,
+    "fn": 0
+  },
+  "precision": 0.5902,
+  "recall": 1.0,
+  "f1": 0.7423,
+  "false_positive_rate": 0.6944,
+  "mttd_seconds": 0.1771,
+  "mttr_seconds": 0.5992,
+  "availability_percent": 69.18,
+  "telemetry_latency_mean_ms": 57.62,
+  "telemetry_latency_p95_ms": 119.53
+}

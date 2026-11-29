@@ -1,0 +1,91 @@
+"""Password hashing and JWT token utilities."""
+
+from datetime import datetime, timedelta, timezone
+import hashlib
+import hmac
+import secrets
+from typing import Any
+import uuid
+
+import bcrypt
+import jwt
+from jwt import InvalidTokenError
+
+from app.core.config import get_settings
+
+
+def generate_node_api_key() -> str:
+    """Generate a high-entropy per-node API key."""
+    return f"csn_{secrets.token_urlsafe(32)}"
+
+
+def hash_node_api_key(api_key: str) -> str:
+    """Hash a node API key with SHA-256 for storage at rest."""
+    return hashlib.sha256(api_key.encode("utf-8")).hexdigest()
+
+
+def verify_node_api_key(api_key: str, stored_hash: str) -> bool:
+    """Constant-time verification of a node API key against its stored hash."""
+    return hmac.compare_digest(hash_node_api_key(api_key), stored_hash)
+
+
+def hash_password(password: str) -> str:
+    """Hash a plaintext password using bcrypt."""
+    salt = bcrypt.gensalt()
+    return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
+
+
+def verify_password(plain_password: str, hashed_password: str) -> bool:
+    """Verify a plaintext password against a stored bcrypt hash."""
+    return bcrypt.checkpw(
+        plain_password.encode("utf-8"),
+        hashed_password.encode("utf-8"),
+    )
+
+
+def _create_token(subject: str, token_type: str, expires_delta: timedelta, extra: dict[str, Any] | None = None) -> str:
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    payload: dict[str, Any] = {
+        "sub": subject,
+        "type": token_type,
+        "jti": str(uuid.uuid4()),
+        "iat": now,
+        "exp": now + expires_delta,
+    }
+    if extra:
+        payload.update(extra)
+    return jwt.encode(payload, settings.JWT_SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
+
+
+def create_access_token(user_id: str, role: str) -> str:
+    settings = get_settings()
+    return _create_token(
+        subject=user_id,
+        token_type="access",
+        expires_delta=timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES),
+        extra={"role": role},
+    )
+
+
+def create_refresh_token(user_id: str, role: str) -> str:
+    settings = get_settings()
+    return _create_token(
+        subject=user_id,
+        token_type="refresh",
+        expires_delta=timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+        extra={"role": role},
+    )
+
+
+def decode_token(token: str) -> dict[str, Any]:
+    """Decode and validate a JWT token. Raises InvalidTokenError if invalid."""
+    settings = get_settings()
+    try:
+        return jwt.decode(
+            token,
+            settings.JWT_SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except InvalidTokenError as exc:
+        raise exc

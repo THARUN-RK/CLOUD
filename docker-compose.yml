@@ -1,0 +1,87 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cloudsentry-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-cloudsentry}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cloudsentry_dev_password}
+      POSTGRES_DB: ${POSTGRES_DB:-cloudsentry}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-cloudsentry} -d ${POSTGRES_DB:-cloudsentry}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  docker-socket-proxy:
+    image: tecnativa/docker-socket-proxy:latest
+    container_name: cloudsentry-docker-proxy
+    restart: unless-stopped
+    privileged: true
+    environment:
+      CONTAINERS: "1"
+      POST: "1"
+      INFO: "0"
+      IMAGES: "0"
+      NETWORKS: "0"
+      VOLUMES: "0"
+      EXEC: "0"
+      SYSTEM: "0"
+      SWARM: "0"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: cloudsentry-backend
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-cloudsentry}:${POSTGRES_PASSWORD:-cloudsentry_dev_password}@postgres:5432/${POSTGRES_DB:-cloudsentry}
+      DOCKER_PROXY_URL: http://docker-socket-proxy:2375
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      docker-socket-proxy:
+        condition: service_started
+    command: >
+      sh -c "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"
+
+  inventory-service:
+    build:
+      context: ./sample_services
+      dockerfile: Dockerfile
+    container_name: cloudsentry-inventory-service
+    restart: unless-stopped
+    environment:
+      PORT: "8101"
+    ports:
+      - "8101:8101"
+    command: ["python", "inventory_service.py"]
+
+  orders-service:
+    build:
+      context: ./sample_services
+      dockerfile: Dockerfile
+    container_name: cloudsentry-orders-service
+    restart: unless-stopped
+    environment:
+      PORT: "8102"
+      INVENTORY_URL: http://inventory-service:8101
+    ports:
+      - "8102:8102"
+    depends_on:
+      - inventory-service
+    command: ["python", "orders_service.py"]
+
+volumes:
+  postgres_data:

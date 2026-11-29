@@ -1,0 +1,35 @@
+{
+  "generated_at": "2026-11-29T07:18:58.267370+00:00",
+  "data_path": "ml\\data\\baseline_telemetry.csv",
+  "data_source": "SIMULATED",
+  "total_samples": 1000,
+  "train_samples": 700,
+  "held_out_test_samples": 300,
+  "held_out_anomalies": 95,
+  "thresholds": {
+    "anomaly_cutoff": 0.0,
+    "medium_cutoff": -0.03,
+    "high_cutoff": -0.08,
+    "critical_cutoff": -0.14
+  },
+  "isolation_forest": {
+    "precision": 0.748,
+    "recall": 1.0,
+    "f1": 0.8559,
+    "false_positive_rate": 0.1561,
+    "tp": 95,
+    "fp": 32,
+    "tn": 173,
+    "fn": 0
+  },
+  "z_score_baseline": {
+    "precision": 0.6376,
+    "recall": 1.0,
+    "f1": 0.7787,
+    "false_positive_rate": 0.2634,
+    "tp": 95,
+    "fp": 54,
+    "tn": 151,
+    "fn": 0
+  }
+}

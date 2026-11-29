@@ -1,0 +1,26 @@
+# CloudSentry AI — Configurable Assumed Pricing Table
+# IMPORTANT: These values are ASSUMED PRICING for academic/estimation use only.
+# They do not represent live AWS Billing API or real-time spot prices.
+
+pricing_label: "assumed pricing"
+currency: "USD"
+hours_per_month: 730
+
+tiers:
+  local_default:
+    label: "Local Node (Assumed Equivalent)"
+    monthly_cost_usd: 25.0
+    downsize_savings_ratio: 0.40
+  aws_t3_medium:
+    label: "AWS EC2 t3.medium (Assumed Pricing)"
+    monthly_cost_usd: 30.37
+    downsize_savings_ratio: 0.50
+  aws_m5_large:
+    label: "AWS EC2 m5.large (Assumed Pricing)"
+    monthly_cost_usd: 70.08
+    downsize_savings_ratio: 0.45
+
+thresholds:
+  idle_cpu_percent: 15.0
+  idle_memory_percent: 35.0
+  underutilized_disk_percent: 25.0
