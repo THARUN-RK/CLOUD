@@ -1,4 +1,5 @@
 import type {
+  AllowlistItem,
   AnomalyEvent,
   AnomalyStatistics,
   AuditLogEntry,
@@ -12,6 +13,16 @@ import type {
   Role,
   User,
 } from '../types/api'
+
+export const API_BASE_URL = ((import.meta.env.VITE_API_URL as string | undefined) || '').replace(/\/+$/, '')
+
+export function getWsBaseUrl(): string {
+  if (API_BASE_URL) {
+    return API_BASE_URL.replace(/^https:\/\//i, 'wss://').replace(/^http:\/\//i, 'ws://')
+  }
+  const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+  return `${proto}//${window.location.host}`
+}
 
 const TOKEN_KEY = 'cloudsentry_access_token'
 const REFRESH_KEY = 'cloudsentry_refresh_token'
@@ -40,7 +51,7 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Authorization'] = `Bearer ${token}`
   }
 
-  const resp = await fetch(path, { ...options, headers })
+  const resp = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
   if (!resp.ok) {
     let detail = `HTTP ${resp.status}`
     try {
@@ -76,11 +87,21 @@ export const api = {
 
   // Nodes & Metrics
   getNodes: () => request<NodeItem[]>('/api/v1/nodes'),
-  registerNode: (payload: { name: string; hostname: string; environment: 'local' | 'aws'; is_simulated: boolean }) =>
+  registerNode: (payload: {
+    name: string
+    hostname: string
+    environment: 'local' | 'aws' | 'render'
+    node_type: 'RENDER_API' | 'RENDER_SERVICE' | 'AWS'
+    health_url?: string | null
+    render_service_id?: string | null
+    is_simulated: boolean
+  }) =>
     request<{ node: NodeItem; api_key: string }>('/api/v1/nodes/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  probeNode: (nodeId: string) =>
+    request<Record<string, unknown>>(`/api/v1/nodes/${nodeId}/probe`, { method: 'POST' }),
   getLatestMetrics: (nodeId?: string) =>
     request<MetricItem[]>(nodeId ? `/api/v1/metrics/latest?node_id=${nodeId}` : '/api/v1/metrics/latest'),
   getMetricHistory: (nodeId: string, limit = 60) =>
@@ -125,7 +146,13 @@ export const api = {
       body: JSON.stringify({ note }),
     }),
 
-  // Self-Healing Recovery
+  // Self-Healing Recovery & Allowlist
+  getAllowlist: () => request<AllowlistItem[]>('/api/v1/recovery/allowlist'),
+  addToAllowlist: (payload: { service_id: string; service_name: string; health_url?: string | null }) =>
+    request<AllowlistItem>('/api/v1/recovery/allowlist', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   getRecoveryActions: () => request<RecoveryAction[]>('/api/v1/recovery'),
   proposeRecovery: (payload: { node_id: string; incident_id?: string | null; target_container: string }) =>
     request<RecoveryAction>('/api/v1/recovery/propose', {

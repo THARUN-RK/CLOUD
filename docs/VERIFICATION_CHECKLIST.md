@@ -1,27 +1,24 @@
-# CloudSentry AI — Final Verification & Security Checklist
+# CloudSentry AI — All-Render Verification & Security Checklist
 
-## 1. Nine "Must Prove" Items (Command + Observed Output)
+## 1. "Must Prove" Evidence Table
 
-| # | Item to Prove | Command | Observed Output / Evidence |
+| # | Requirement | Command / Source | Observed Evidence |
 |---|---|---|---|
-| 1 | Auth, RBAC, 10 SQLAlchemy models, Alembic, OpenAPI `/docs` | `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_phase1.py -v` | `5 passed` (`test_health_and_openapi_docs`, `test_register_login_refresh_and_me`, `test_login_rate_limiting`, `test_rbac_and_audit_logging`, `test_all_10_models_crud`); Alembic `bc39c04cb160_initial_schema.py` applied. |
-| 2 | Real Python agent + sample dependent services + DB rows + JWT WebSocket | `scripts/demo_e2e.py` (steps 3–6) & `pytest tests/test_phase2.py -v` | `2 passed`; live `agent/agent.py` ingested real `psutil` + `orders-service -> inventory-service` probe latency; WebSocket received `metric_ingested` JSON; DB rows verified in `metrics`. |
-| 3 | IsolationForest vs Z-score on held-out time-ordered split + severity thresholds | `.\.venv\Scripts\python.exe ml/train.py` & `pytest tests/test_phase3.py -v` | `2 passed`; held-out 300-row split: `IsolationForest F1=0.8559 (Precision=0.748, Recall=1.0)` vs `Z-Score F1=0.7787 (Precision=0.6376, Recall=1.0)` saved to `docs/evaluation/phase3_ml_eval.json`. |
-| 4 | 4-rule RCA engine (`rule_match_score`, not statistical confidence) + Incident lifecycle | `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_phase4.py -v` | `5 passed` (all 4 rules tested with fixed metric fixtures + `open → acknowledged → resolved` timeline). |
-| 5 | Self-healing allowlist, viewer RBAC, cooldown, audit trail, restricted proxy | `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_phase5.py -v` | `3 passed` (non-allowlisted `403`, viewer approve `403`, cooldown `429`, `proposed → pending_approval → approved → executing → verified` via `MockTransport` + 5 `AuditLog` entries). |
-| 6 | Failure simulation (`--confirm`) + >=10 injections evaluation | `scripts/simulate_failure.py --confirm --run-benchmark --injections 12` & `scripts/evaluate_system.py` | `12` injections + `12` normal windows (`72` samples): `Precision=0.5902`, `Recall=1.0`, `F1=0.7423`, `MTTD=0.1771s`, `MTTR=0.5992s`, `Latency=57.62ms mean / 119.53ms p95` in `docs/evaluation/phase6_system_eval.json`. |
-| 7 | Optimization (assumed pricing, no auto-resize) + Hybrid Local/AWS (`NOT VERIFIED`) | `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_phase7.py -v` | `1 passed`; `pricing_label="assumed pricing"`, 3 idle recommendations created, AWS nodes labelled `NOT VERIFIED`. |
-| 8 | 10-page Dark React/TS/Tailwind/Recharts Frontend | `cd frontend; npm run build` + live Vite proxy check | `tsc -b && vite build` exited `0`; `http://127.0.0.1:5173/` returned `200`, proxied API endpoints returned `200`. |
-| 9 | 11-step End-to-End Demo | `.\.venv\Scripts\python.exe scripts/demo_e2e.py` | `RC: 0`, `[1/11]` through `[11/11]` completed, printed `DEMO_E2E_SUCCESS`. |
+| 1 | Auth, RBAC, 12-table PostgreSQL/SQLite schema, Alembic | `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_phase1.py -v` | `5 passed`; 3 Alembic migrations applied (`bc39c04cb160 -> f615aa4bbb8b -> 1817aff43041 -> c30368ac118e`). |
+| 2 | Embedded telemetry (`POST /nodes/{id}/metrics`), `DATABASE_URL` normalization, cold-start-aware prober | `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_render_step2.py -v` | `3 passed`; `postgres://` normalized to `postgresql+psycopg2://`, `SLEEPING/COLD_START -> HEALTHY` raises 0 incidents. |
+| 3 | 3 dependent sample services with token-protected, capped, auto-expiring `/chaos/*` & DB ground truth | `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_render_step3.py -v` | `3 passed`; `503` without token, `401` wrong token, `422` over cap, 100% error rate auto-expires, `FailureInjection` written to DB. |
+| 4 | PostgreSQL-persisted `IsolationForest` + Z-score (zero local disk) + 4-rule RCA | `.\.venv\Scripts\python.exe ml/train.py` & `pytest tests/test_phase4.py tests/test_render_step4.py -v` | `8 passed`; `MLModelArtifact` saved/reloaded from DB bytes; `IsolationForest F1=0.8597` vs `Z-Score F1=0.7787`. |
+| 5 | Render-native self-healing (`RenderApiProvider`, DB allowlist, RBAC, cooldown, audit) | `cd backend; ..\.venv\Scripts\python.exe -m pytest tests/test_phase5.py -v` | `3 passed`; non-allowlisted `403`, viewer `403`, `POST /v1/services/{id}/restart` + `/health` verified, `RENDER_API_KEY` never leaked. *(Live Render service restart pending Blueprint deploy.)* |
+| 6 | Frontend (`VITE_API_URL`, `wss://`, no `localhost` in prod, CSV/PDF export) | `cd frontend; $env:VITE_API_URL="https://cloudsentry-api.onrender.com"; npm run build` | `tsc -b && vite build` exited `0`; `LOCALHOST_MATCHES=0` in `dist/assets/*.js`. |
+| 7 | `render.yaml` Blueprint + Smoke test | `.\.venv\Scripts\python.exe scripts/render_smoke_test.py` | `SMOKE_RC: 0`, `[1/6]`–`[6/6]` passed, `RENDER_SMOKE_TEST_PASSED`. |
+| 8 | External >=10 chaos injections evaluation | `.\.venv\Scripts\python.exe scripts/evaluate_render_chaos.py --injections 12` | `12` chaos + `12` normal (`48` samples): `IsolationForest Precision=1.0, Recall=0.7083, F1=0.8293, FPR=0.0` vs `Z-Score F1=0.9231, FPR=0.1667`, `MTTD=0.3695s`, `MTTR=0.3162s`, `Latency=30.6ms mean`. |
+| 9 | AWS EC2 status | [docs/AWS_DEPLOYMENT_GUIDE.md](AWS_DEPLOYMENT_GUIDE.md) | Explicitly labelled **`NOT VERIFIED`** (no AWS credentials available). |
 
-## 2. Security Checklist Verification
-
-| Security Control | Implementation & Verification |
-|---|---|
-| **No secrets in repo/frontend** | `.gitignore` excludes `.env`; only `.env.example` is tracked; frontend uses `localStorage` runtime JWT only. |
-| **Docker daemon never exposed** | `docker-compose.yml` mounts `/var/run/docker.sock:ro` ONLY into `docker-socket-proxy` (`CONTAINERS=1, POST=1`, `EXEC=0, IMAGES=0, SYSTEM=0`); `backend` has no socket mount and uses `DOCKER_PROXY_URL`. |
-| **Input validation on all endpoints** | Pydantic v2 models (`Field` bounds, `Literal` roles/envs, `EmailStr`, `uuid.UUID` path/query types) across all routes. |
-| **Rate-limit login** | Sliding-window IP rate limiter in `backend/app/api/routes/auth.py` (`LOGIN_RATE_LIMIT=10/minute`), verified by `test_login_rate_limiting` (`429`). |
-| **CORS restricted** | `CORSMiddleware` in `backend/app/main.py` restricts `allow_origins` to `settings.cors_origins_list` (`http://localhost:5173,http://localhost:3000`). |
-| **Node keys hashed at rest** | `hash_node_api_key` (SHA-256) in `backend/app/core/security.py`; verified by `test_node_registration_and_key_hashing`. |
-| **Audit log for every privileged action** | `AuditLogMiddleware` (`backend/app/middleware/audit.py`) logs all mutating `/api/` calls; `recovery_service.py` logs every state transition. |
+## 2. Security Checklist
+- **No secrets in repo/frontend**: `.env` gitignored; only `.env.example` committed; `RENDER_API_KEY` and `JWT_SECRET_KEY` server-side only.
+- **No Docker daemon exposure**: `docker_proxy.py` removed; `RenderApiProvider` uses Render REST API with DB service-ID allowlist.
+- **Input validation**: Pydantic v2 schemas on all backend & `/chaos/*` endpoints.
+- **Login rate limiting**: `LOGIN_RATE_LIMIT=10/minute` verified (`429`).
+- **CORS restricted**: Configured via `CORS_ORIGINS` env var.
+- **Node keys hashed at rest**: SHA-256 (`hash_node_api_key`).
+- **Audit trail**: `AuditLogMiddleware` + `recovery_service.py` log every privileged action and state transition.

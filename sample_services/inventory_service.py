@@ -1,9 +1,30 @@
-"""Sample Inventory Microservice (upstream dependency for Orders Service)."""
+"""Sample Inventory Microservice (Service A — upstream dependency)."""
 
+import asyncio
+from contextlib import asynccontextmanager
 import os
 from fastapi import FastAPI
 
-app = FastAPI(title="Inventory Service", version="0.1.0")
+from chaos import ChaosMiddleware, ChaosState, create_chaos_router
+from telemetry_reporter import ServiceMetricsTracker, TelemetryMiddleware, telemetry_loop
+
+tracker = ServiceMetricsTracker()
+chaos_state = ChaosState("inventory-service")
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(telemetry_loop(tracker, "inventory-service"))
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="Inventory Service", version="0.3.0", lifespan=lifespan)
+app.add_middleware(TelemetryMiddleware, tracker=tracker)
+app.add_middleware(ChaosMiddleware, state=chaos_state)
+app.include_router(create_chaos_router(chaos_state))
 
 INVENTORY = [
     {"sku": "CLD-001", "name": "Compute Node Small", "stock": 42},

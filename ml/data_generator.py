@@ -33,6 +33,8 @@ def generate_dataset(n_samples: int = 1000, seed: int = 42) -> pd.DataFrame:
     net_rx = 15000.0 + 2500.0 * np.sin(2 * np.pi * t / 120.0) + rng.normal(0, 800.0, n_samples)
     net_tx = 12000.0 + 2000.0 * np.cos(2 * np.pi * t / 120.0) + rng.normal(0, 600.0, n_samples)
     latency = 22.0 + 3.0 * np.sin(2 * np.pi * t / 90.0) + rng.normal(0, 2.0, n_samples)
+    error_rate = np.clip(rng.normal(0.2, 0.2, n_samples), 0.0, 2.0)
+    probe_failures = np.zeros(n_samples, dtype=int)
     restarts = np.zeros(n_samples, dtype=int)
     labels = np.zeros(n_samples, dtype=int)  # 0 = normal, 1 = anomaly
 
@@ -58,9 +60,12 @@ def generate_dataset(n_samples: int = 1000, seed: int = 42) -> pd.DataFrame:
             latency[start_i:end_i] += rng.uniform(25.0, 60.0, length)
         elif kind == "latency_spike":
             latency[start_i:end_i] = rng.uniform(250.0, 650.0, length)
+            error_rate[start_i:end_i] = rng.uniform(15.0, 45.0, length)
             net_rx[start_i:end_i] *= 0.25
         elif kind == "container_crash_loop":
             restarts[start_i:end_i] = np.arange(1, length + 1)
+            probe_failures[start_i:end_i] = np.arange(1, length + 1)
+            error_rate[start_i:end_i] = rng.uniform(50.0, 100.0, length)
             cpu[start_i:end_i] = rng.uniform(70.0, 95.0, length)
             latency[start_i:end_i] = rng.uniform(400.0, 900.0, length)
 
@@ -73,6 +78,8 @@ def generate_dataset(n_samples: int = 1000, seed: int = 42) -> pd.DataFrame:
             "net_rx_bytes": np.clip(net_rx, 0.0, None).round(2),
             "net_tx_bytes": np.clip(net_tx, 0.0, None).round(2),
             "app_latency_ms": np.clip(latency, 1.0, None).round(2),
+            "error_rate": np.clip(error_rate, 0.0, 100.0).round(2),
+            "probe_failures": probe_failures,
             "container_restarts": restarts,
             "label": labels,
             "is_simulated": True,

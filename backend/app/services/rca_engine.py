@@ -27,6 +27,8 @@ def evaluate_root_cause(metric_snapshot: dict[str, Any]) -> RCAResult:
     mem = float(metric_snapshot.get("memory_percent") or 0.0)
     disk = float(metric_snapshot.get("disk_percent") or 0.0)
     latency = float(metric_snapshot.get("app_latency_ms") or 0.0)
+    error_rate = float(metric_snapshot.get("error_rate") or 0.0)
+    probe_failures = int(metric_snapshot.get("probe_failures") or 0)
     restarts = int(metric_snapshot.get("container_restarts") or 0)
     container_health = metric_snapshot.get("container_health") or {}
 
@@ -113,12 +115,18 @@ def evaluate_root_cause(metric_snapshot: dict[str, Any]) -> RCAResult:
         )
 
     # Rule 4: Network / Dependency Degradation or Disk Pressure
-    if latency >= 200.0 or disk >= 90.0:
+    if latency >= 200.0 or disk >= 90.0 or error_rate >= 10.0 or probe_failures >= 2:
         matched_conditions = 0
         evidence = {}
         if latency >= 200.0:
             matched_conditions += 1
             evidence["app_latency_ms"] = {"observed": latency, "threshold": ">= 200.0"}
+        if error_rate >= 10.0:
+            matched_conditions += 1
+            evidence["error_rate"] = {"observed": error_rate, "threshold": ">= 10.0%"}
+        if probe_failures >= 2:
+            matched_conditions += 1
+            evidence["probe_failures"] = {"observed": probe_failures, "threshold": ">= 2"}
         if disk >= 90.0:
             matched_conditions += 1
             evidence["disk_percent"] = {"observed": disk, "threshold": ">= 90.0"}

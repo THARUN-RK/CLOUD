@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    CORS_ORIGINS: str = "http://localhost:5173,http://localhost:3000"
+    CORS_ORIGINS: str = "http://127.0.0.1:5173"
     LOGIN_RATE_LIMIT: str = "10/minute"
 
     # Self-healing & restricted Docker socket proxy
@@ -32,11 +32,27 @@ class Settings(BaseSettings):
     # Optimization & assumed pricing table
     PRICING_CONFIG_PATH: str = str(ROOT_DIR / "config" / "pricing.yaml")
 
+    # Render All-Cloud Prober & Scheduler
+    ENABLE_SCHEDULER: bool = True
+    PROBE_INTERVAL_SECONDS: int = 30
+    PROBE_TIMEOUT_SECONDS: float = 5.0
+    COLD_START_RECOVERY_WINDOW_SECONDS: int = 90
+    RENDER_API_KEY: str = ""
+
     model_config = SettingsConfigDict(
         env_file=[str(ROOT_DIR / ".env"), ".env"],
         env_file_encoding="utf-8",
         extra="ignore",
     )
+
+    @property
+    def sqlalchemy_database_url(self) -> str:
+        url = self.DATABASE_URL.strip()
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg2://" + url[len("postgres://"):]
+        if url.startswith("postgresql://"):
+            return "postgresql+psycopg2://" + url[len("postgresql://"):]
+        return url
 
     @property
     def cors_origins_list(self) -> list[str]:

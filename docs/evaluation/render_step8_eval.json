@@ -1,0 +1,34 @@
+{
+  "generated_at": "2026-12-02T15:52:16.539098+00:00",
+  "plan_tier": "Render Free Tier (verified locally)",
+  "sample_size": {
+    "chaos_injections": 12,
+    "normal_windows": 12,
+    "total_scored_samples": 48
+  },
+  "isolation_forest": {
+    "tp": 17,
+    "fp": 0,
+    "tn": 24,
+    "fn": 7,
+    "precision": 1.0,
+    "recall": 0.7083,
+    "f1": 0.8293,
+    "false_positive_rate": 0.0
+  },
+  "z_score_baseline": {
+    "tp": 24,
+    "fp": 4,
+    "tn": 20,
+    "fn": 0,
+    "precision": 0.8571,
+    "recall": 1.0,
+    "f1": 0.9231,
+    "false_positive_rate": 0.1667
+  },
+  "mttd_seconds": 0.3695,
+  "mttr_seconds": 0.3162,
+  "availability_percent": 4.89,
+  "telemetry_latency_mean_ms": 30.6,
+  "telemetry_latency_p95_ms": 56.99
+}

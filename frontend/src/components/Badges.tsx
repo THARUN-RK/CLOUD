@@ -26,6 +26,34 @@ export function SeverityBadge({ severity }: { severity: string }) {
   )
 }
 
+export function NodeTypeBadge({ nodeType }: { nodeType: string }) {
+  const styles: Record<string, string> = {
+    RENDER_API: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
+    RENDER_SERVICE: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    AWS: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
+  }
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${styles[nodeType] || styles.RENDER_SERVICE}`}>
+      {nodeType}
+    </span>
+  )
+}
+
+export function ProbeStatusBadge({ probeStatus }: { probeStatus: string }) {
+  const styles: Record<string, string> = {
+    HEALTHY: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+    DEGRADED: 'bg-orange-500/15 text-orange-300 border-orange-500/30',
+    'SLEEPING/COLD_START': 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+    UNREACHABLE: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+  }
+  const label = probeStatus === 'SLEEPING/COLD_START' ? 'Waking Up (Cold Start)' : probeStatus
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium ${styles[probeStatus] || styles.HEALTHY}`}>
+      {label}
+    </span>
+  )
+}
+
 export function StatusBadge({ status }: { status: string }) {
   const styles: Record<string, string> = {
     online: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',

@@ -1,0 +1,474 @@
+{
+  "normal_windows": [
+    {
+      "window": 0,
+      "ingest_ms": [
+        13.23,
+        25.8
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 1,
+      "ingest_ms": [
+        21.38,
+        17.37
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 2,
+      "ingest_ms": [
+        15.32,
+        15.51
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": true
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 3,
+      "ingest_ms": [
+        25.96,
+        39.14
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 4,
+      "ingest_ms": [
+        22.56,
+        20.02
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 5,
+      "ingest_ms": [
+        18.36,
+        21.32
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 6,
+      "ingest_ms": [
+        36.29,
+        15.8
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 7,
+      "ingest_ms": [
+        23.12,
+        32.01
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 8,
+      "ingest_ms": [
+        24.49,
+        21.84
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": true
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 9,
+      "ingest_ms": [
+        18.69,
+        15.48
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": true
+        },
+        {
+          "if_anom": false,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 10,
+      "ingest_ms": [
+        53.86,
+        25.95
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    },
+    {
+      "window": 11,
+      "ingest_ms": [
+        57.01,
+        56.92
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": false
+        },
+        {
+          "if_anom": false,
+          "z_anom": false
+        }
+      ]
+    }
+  ],
+  "injection_windows": [
+    {
+      "window": 0,
+      "chaos_type": "latency",
+      "started_at": "2026-12-02T15:51:36.943122+00:00",
+      "ended_at": "2026-12-02T15:51:41.151626+00:00",
+      "first_detected_at": "2026-12-02T15:51:37.655997+00:00",
+      "resolved_at": "2026-12-02T15:51:38.495069+00:00",
+      "ingest_ms": [
+        41.18,
+        42.38
+      ],
+      "detections": [
+        {
+          "if_anom": true,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 1,
+      "chaos_type": "error-rate",
+      "started_at": "2026-12-02T15:51:41.261653+00:00",
+      "ended_at": "2026-12-02T15:51:43.933344+00:00",
+      "first_detected_at": null,
+      "resolved_at": null,
+      "ingest_ms": [
+        16.82,
+        15.74
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": true
+        },
+        {
+          "if_anom": false,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 2,
+      "chaos_type": "cpu-burn",
+      "started_at": "2026-12-02T15:51:44.025501+00:00",
+      "ended_at": "2026-12-02T15:51:46.814212+00:00",
+      "first_detected_at": "2026-12-02T15:51:44.061037+00:00",
+      "resolved_at": "2026-12-02T15:51:44.204200+00:00",
+      "ingest_ms": [
+        14.03,
+        25.62
+      ],
+      "detections": [
+        {
+          "if_anom": true,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 3,
+      "chaos_type": "memory-pressure",
+      "started_at": "2026-12-02T15:51:46.973810+00:00",
+      "ended_at": "2026-12-02T15:51:49.867530+00:00",
+      "first_detected_at": "2026-12-02T15:51:47.104349+00:00",
+      "resolved_at": "2026-12-02T15:51:47.293582+00:00",
+      "ingest_ms": [
+        56.99,
+        42.65
+      ],
+      "detections": [
+        {
+          "if_anom": true,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 4,
+      "chaos_type": "latency",
+      "started_at": "2026-12-02T15:51:49.992003+00:00",
+      "ended_at": "2026-12-02T15:51:53.973819+00:00",
+      "first_detected_at": "2026-12-02T15:51:51.410986+00:00",
+      "resolved_at": "2026-12-02T15:51:51.532972+00:00",
+      "ingest_ms": [
+        47.89,
+        43.69
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 5,
+      "chaos_type": "error-rate",
+      "started_at": "2026-12-02T15:51:54.161059+00:00",
+      "ended_at": "2026-12-02T15:51:56.883766+00:00",
+      "first_detected_at": null,
+      "resolved_at": null,
+      "ingest_ms": [
+        31.54,
+        38.48
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": true
+        },
+        {
+          "if_anom": false,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 6,
+      "chaos_type": "cpu-burn",
+      "started_at": "2026-12-02T15:51:57.049362+00:00",
+      "ended_at": "2026-12-02T15:51:59.922858+00:00",
+      "first_detected_at": "2026-12-02T15:51:57.110779+00:00",
+      "resolved_at": "2026-12-02T15:51:57.311162+00:00",
+      "ingest_ms": [
+        18.46,
+        23.8
+      ],
+      "detections": [
+        {
+          "if_anom": true,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 7,
+      "chaos_type": "memory-pressure",
+      "started_at": "2026-12-02T15:52:00.166525+00:00",
+      "ended_at": "2026-12-02T15:52:03.035456+00:00",
+      "first_detected_at": "2026-12-02T15:52:00.247950+00:00",
+      "resolved_at": "2026-12-02T15:52:00.434440+00:00",
+      "ingest_ms": [
+        19.16,
+        37.98
+      ],
+      "detections": [
+        {
+          "if_anom": true,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 8,
+      "chaos_type": "latency",
+      "started_at": "2026-12-02T15:52:03.172199+00:00",
+      "ended_at": "2026-12-02T15:52:07.305737+00:00",
+      "first_detected_at": "2026-12-02T15:52:03.882608+00:00",
+      "resolved_at": "2026-12-02T15:52:04.681982+00:00",
+      "ingest_ms": [
+        58.46,
+        37.73
+      ],
+      "detections": [
+        {
+          "if_anom": true,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 9,
+      "chaos_type": "error-rate",
+      "started_at": "2026-12-02T15:52:07.411010+00:00",
+      "ended_at": "2026-12-02T15:52:10.301807+00:00",
+      "first_detected_at": null,
+      "resolved_at": null,
+      "ingest_ms": [
+        22.14,
+        53.84
+      ],
+      "detections": [
+        {
+          "if_anom": false,
+          "z_anom": true
+        },
+        {
+          "if_anom": false,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 10,
+      "chaos_type": "cpu-burn",
+      "started_at": "2026-12-02T15:52:10.548612+00:00",
+      "ended_at": "2026-12-02T15:52:13.293870+00:00",
+      "first_detected_at": "2026-12-02T15:52:10.626667+00:00",
+      "resolved_at": "2026-12-02T15:52:10.755728+00:00",
+      "ingest_ms": [
+        24.45,
+        15.76
+      ],
+      "detections": [
+        {
+          "if_anom": true,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    },
+    {
+      "window": 11,
+      "chaos_type": "memory-pressure",
+      "started_at": "2026-12-02T15:52:13.564576+00:00",
+      "ended_at": "2026-12-02T15:52:16.538938+00:00",
+      "first_detected_at": "2026-12-02T15:52:13.661181+00:00",
+      "resolved_at": "2026-12-02T15:52:13.897792+00:00",
+      "ingest_ms": [
+        51.92,
+        50.85
+      ],
+      "detections": [
+        {
+          "if_anom": true,
+          "z_anom": true
+        },
+        {
+          "if_anom": true,
+          "z_anom": true
+        }
+      ]
+    }
+  ]
+}

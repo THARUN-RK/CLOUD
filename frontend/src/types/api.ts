@@ -14,7 +14,13 @@ export interface NodeItem {
   name: string
   hostname: string
   ip_address: string | null
-  environment: 'local' | 'aws'
+  environment: 'local' | 'aws' | 'render'
+  node_type: 'RENDER_API' | 'RENDER_SERVICE' | 'AWS'
+  health_url: string | null
+  render_service_id: string | null
+  probe_status: string
+  last_probe_at: string | null
+  consecutive_failures: number
   is_simulated: boolean
   status: string
   os_info: string | null
@@ -22,6 +28,15 @@ export interface NodeItem {
   memory_total_mb: number | null
   disk_total_gb: number | null
   last_seen_at: string | null
+  created_at: string
+}
+
+export interface AllowlistItem {
+  id: string
+  service_id: string
+  service_name: string
+  health_url: string | null
+  is_active: boolean
   created_at: string
 }
 
@@ -35,6 +50,8 @@ export interface MetricItem {
   net_tx_bytes: number
   uptime_seconds: number
   app_latency_ms: number | null
+  error_rate: number
+  source: string
   container_restarts: number
   container_health: Record<string, unknown> | null
   is_simulated: boolean

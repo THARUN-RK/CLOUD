@@ -95,6 +95,8 @@ def analyze_incident_rca(
         "memory_percent": latest.memory_percent,
         "disk_percent": latest.disk_percent,
         "app_latency_ms": latest.app_latency_ms,
+        "error_rate": latest.error_rate,
+        "probe_failures": 1 if (latest.source == "probe" and latest.error_rate >= 100.0) else 0,
         "container_restarts": latest.container_restarts,
         "container_health": latest.container_health,
     }

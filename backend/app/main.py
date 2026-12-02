@@ -1,5 +1,7 @@
 """CloudSentry AI FastAPI application entrypoint."""
 
+from contextlib import asynccontextmanager
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,16 +9,39 @@ from app.api.routes import anomaly, audit, auth, failures, incidents, metrics, n
 from app.core.config import get_settings
 from app.core.logging import setup_logging
 from app.middleware.audit import AuditLogMiddleware
+from app.services.prober import probe_all_render_services
 
 settings = get_settings()
 setup_logging(settings.LOG_LEVEL)
 
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    scheduler: AsyncIOScheduler | None = None
+    if settings.ENABLE_SCHEDULER:
+        scheduler = AsyncIOScheduler()
+        scheduler.add_job(
+            probe_all_render_services,
+            "interval",
+            seconds=settings.PROBE_INTERVAL_SECONDS,
+            id="render_service_prober",
+            replace_existing=True,
+        )
+        scheduler.start()
+    try:
+        yield
+    finally:
+        if scheduler is not None:
+            scheduler.shutdown(wait=False)
+
+
 app = FastAPI(
     title=settings.APP_NAME,
-    version="0.1.0",
-    description="Hybrid Cloud Monitoring, AI Anomaly Detection & Self-Healing Platform",
+    version="0.2.0",
+    description="All-Render Hybrid Cloud Monitoring, AI Anomaly Detection & Self-Healing Platform",
     docs_url="/docs",
     redoc_url="/redoc",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

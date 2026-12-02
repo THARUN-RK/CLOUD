@@ -1,68 +1,70 @@
-# CloudSentry AI — Architecture & Design Diagrams
+# CloudSentry AI — All-Render Architecture & Design Diagrams
 
 ## 1. System Architecture
 ```mermaid
 flowchart LR
-  Agent["Python Agent (psutil + Docker SDK + HTTP Probe)"] -->|"HTTPS + X-Node-Key"| API["FastAPI Backend"]
-  SampleOrders["Orders Service"] -->|"HTTP /items"| SampleInv["Inventory Service"]
-  Agent -->|"HTTP Probe"| SampleOrders
-  API -->|"SQLAlchemy 2.x"| DB[("PostgreSQL / SQLite")]
-  API -->|"IsolationForest + Z-Score"| ML["ML Anomaly Engine"]
-  API -->|"4-Rule Engine"| RCA["RCA Engine"]
-  API -->|"HTTP (restart/inspect only)"| Proxy["docker-socket-proxy"]
-  Proxy -->|"ro socket"| Docker["Docker Daemon"]
-  API -->|"JWT WebSocket + REST"| UI["React + TypeScript + Tailwind UI"]
+  Inv["Sample Inventory Service (RENDER_SERVICE)"] -->|"Embedded Telemetry + X-Node-Key"| API["CloudSentry FastAPI (RENDER_API)"]
+  Ord["Sample Orders Service (RENDER_SERVICE)"] -->|"HTTP /items"| Inv
+  Ord -->|"Embedded Telemetry + X-Node-Key"| API
+  Bil["Sample Billing Service (RENDER_SERVICE)"] -->|"HTTP /orders"| Ord
+  Bil -->|"Embedded Telemetry + X-Node-Key"| API
+  API -->|"APScheduler /health Probe"| Inv
+  API -->|"APScheduler /health Probe"| Ord
+  API -->|"APScheduler /health Probe"| Bil
+  API -->|"SQLAlchemy 2.x + MLModelArtifact"| DB[("Render PostgreSQL")]
+  API -->|"POST /v1/services/{id}/restart"| RenderAPI["Render REST API"]
+  API -->|"REST + wss://"| UI["React Static Site (VITE_API_URL)"]
 ```
 
 ## 2. Data Flow Diagram (DFD)
 ```mermaid
 flowchart TD
-  Host["Host & Sample Services"] -->|"Raw CPU, Mem, Disk, Net, Latency"| Agent["Telemetry Agent"]
-  Agent -->|"POST /metrics/ingest"| Ingest["Ingest & Auth"]
-  Ingest -->|"Store Metric"| MetricsDB[("metrics table")]
-  Ingest -->|"Broadcast"| WS["WebSocket Stream"]
-  MetricsDB -->|"Rolling Window Features"| ML["IsolationForest + Z-Score"]
-  ML -->|"is_anomaly=True"| Incident["Auto-Create Incident + RCA"]
-  Incident -->|"Propose / Approve"| Recovery["Self-Healing State Machine"]
-  Recovery -->|"Audit every step"| AuditDB[("audit_logs table")]
+  Services["Render Sample Services"] -->|"Container CPU, Mem, Latency, Error Rate"| Ingest["POST /nodes/{id}/metrics"]
+  Prober["APScheduler External Prober"] -->|"GET /health (Cold-Start Aware)"| Services
+  Prober -->|"source=probe"| MetricsDB[("metrics table")]
+  Ingest -->|"source=container_agent"| MetricsDB
+  Ingest -->|"Broadcast"| WS["wss:// WebSocket Stream"]
+  MetricsDB -->|"16 Rolling Features"| ML["IsolationForest + Z-Score (DB Model)"]
+  ML -->|"is_anomaly=True (not Cold Start)"| Incident["Auto-Create Incident + 4-Rule RCA"]
+  Incident -->|"Propose -> Approve -> Execute"| Healing["RenderApiProvider"]
+  Healing -->|"Every Transition"| AuditDB[("audit_logs table")]
 ```
 
 ## 3. Use Case Diagram
 ```mermaid
 flowchart LR
-  Admin(("Admin")) --> UC1["Manage Users & Roles"]
+  Admin(("Admin")) --> UC1["Manage Users, Roles & Allowlist"]
   Admin --> UC2["View Audit Logs"]
-  Operator(("Operator")) --> UC3["Register Nodes"]
-  Operator --> UC4["Trigger Anomaly & RCA"]
-  Operator --> UC5["Approve & Execute Recovery"]
+  Operator(("Operator")) --> UC3["Register Render Services & Probe"]
+  Operator --> UC4["Run Anomaly & RCA"]
+  Operator --> UC5["Approve & Execute Render Restarts"]
   Operator --> UC6["Acknowledge & Resolve Incidents"]
-  Viewer(("Viewer")) --> UC7["View Dashboards & Reports (Read-Only)"]
-  AgentActor(("Node Agent")) --> UC8["Ingest Telemetry (X-Node-Key)"]
+  Viewer(("Viewer")) --> UC7["View Dashboards & Export CSV/PDF"]
+  ChaosTester(("External Chaos Runner")) --> UC8["Trigger Token-Protected /chaos/*"]
 ```
 
 ## 4. Self-Healing Sequence Diagram
 ```mermaid
 sequenceDiagram
-  participant A as Agent
+  participant S as Sample Service
   participant API as FastAPI Backend
-  participant ML as IsolationForest
+  participant ML as DB IsolationForest
   participant OP as Operator
-  participant P as docker-socket-proxy
+  participant R as Render REST API
 
-  A->>API: POST /api/v1/metrics/ingest (X-Node-Key)
-  API->>ML: Analyze rolling window
+  S->>API: POST /api/v1/nodes/{id}/metrics (X-Node-Key)
+  API->>ML: Load model from PostgreSQL & score window
   ML-->>API: Anomaly detected (score < 0)
-  API->>API: Create Incident + Run 4-rule RCA
+  API->>API: Create Incident + 4-rule RCA
   OP->>API: POST /recovery/propose -> /submit -> /approve
   OP->>API: POST /recovery/{id}/execute
-  API->>P: POST /containers/{name}/restart
-  P-->>API: 204 No Content
-  API->>P: GET /containers/{name}/json (health check)
-  P-->>API: Running=true, Health=healthy
+  API->>R: POST /v1/services/{serviceId}/restart (RENDER_API_KEY)
+  R-->>API: 202 Accepted
+  API->>S: Poll GET /health until 200 OK
   API-->>OP: status=verified, duration_ms recorded
 ```
 
-## 5. Entity-Relationship (ER) Diagram (10 Tables)
+## 5. Entity-Relationship (ER) Diagram (12 Tables)
 ```mermaid
 erDiagram
   USERS ||--o{ INCIDENTS : acknowledges_resolves
@@ -76,4 +78,6 @@ erDiagram
   METRICS ||--o{ ANOMALY_EVENTS : evaluated_in
   INCIDENTS ||--o{ INCIDENT_TIMELINE : logs
   INCIDENTS ||--o{ RECOVERY_ACTIONS : remediated_by
+  ML_MODEL_ARTIFACTS ||--o{ ANOMALY_EVENTS : scores
+  RENDER_SERVICE_ALLOWLIST ||--o{ RECOVERY_ACTIONS : permits
 ```

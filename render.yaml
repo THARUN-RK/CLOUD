@@ -1,0 +1,104 @@
+databases:
+  - name: cloudsentry-db
+    plan: free
+    databaseName: cloudsentry
+    user: cloudsentry
+
+services:
+  - type: web
+    name: cloudsentry-backend
+    runtime: python
+    plan: free
+    rootDir: backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: cloudsentry-db
+          property: connectionString
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: CORS_ORIGINS
+        sync: false
+      - key: RENDER_API_KEY
+        sync: false
+      - key: ENABLE_SCHEDULER
+        value: "true"
+      - key: PROBE_INTERVAL_SECONDS
+        value: "30"
+
+  - type: web
+    name: cloudsentry-frontend
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_API_URL
+        sync: false
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+
+  - type: web
+    name: cloudsentry-inventory
+    runtime: python
+    plan: free
+    rootDir: sample_services
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn inventory_service:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: CHAOS_TOKEN
+        sync: false
+      - key: BACKEND_URL
+        sync: false
+      - key: NODE_ID
+        sync: false
+      - key: NODE_API_KEY
+        sync: false
+
+  - type: web
+    name: cloudsentry-orders
+    runtime: python
+    plan: free
+    rootDir: sample_services
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn orders_service:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: INVENTORY_URL
+        sync: false
+      - key: CHAOS_TOKEN
+        sync: false
+      - key: BACKEND_URL
+        sync: false
+      - key: NODE_ID
+        sync: false
+      - key: NODE_API_KEY
+        sync: false
+
+  - type: web
+    name: cloudsentry-billing
+    runtime: python
+    plan: free
+    rootDir: sample_services
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn billing_service:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /health
+    envVars:
+      - key: ORDERS_URL
+        sync: false
+      - key: CHAOS_TOKEN
+        sync: false
+      - key: BACKEND_URL
+        sync: false
+      - key: NODE_ID
+        sync: false
+      - key: NODE_API_KEY
+        sync: false

@@ -2,7 +2,7 @@
 
 from datetime import datetime
 import uuid
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, Uuid
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, JSON, String, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db.base import Base, utcnow
@@ -20,6 +20,8 @@ class Metric(Base):
     net_tx_bytes: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     uptime_seconds: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
     app_latency_ms: Mapped[float | None] = mapped_column(Float, nullable=True)
+    error_rate: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    source: Mapped[str] = mapped_column(String(32), nullable=False, default="container_agent")
     container_restarts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     container_health: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     is_simulated: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

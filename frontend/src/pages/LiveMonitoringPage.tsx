@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Radio } from 'lucide-react'
-import { api, getAccessToken } from '../lib/api'
+import { api, getAccessToken, getWsBaseUrl } from '../lib/api'
 import type { MetricItem, NodeItem } from '../types/api'
 import { EmptyState, ErrorBanner, LoadingCard, SectionHeader, SourceBadge } from '../components/Badges'
 
@@ -35,8 +35,8 @@ export function LiveMonitoringPage() {
   useEffect(() => {
     const token = getAccessToken()
     if (!token) return
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const ws = new WebSocket(`${proto}//${window.location.host}/api/v1/ws/metrics?token=${encodeURIComponent(token)}`)
+    const wsBase = getWsBaseUrl()
+    const ws = new WebSocket(`${wsBase}/api/v1/ws/metrics?token=${encodeURIComponent(token)}`)
     ws.onopen = () => setWsConnected(true)
     ws.onclose = () => setWsConnected(false)
     ws.onmessage = (evt) => {

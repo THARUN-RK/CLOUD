@@ -1,4 +1,4 @@
-"""Self-healing recovery state machine with allowlist, cooldown, max retries, and audit trail."""
+"""Render-native self-healing recovery state machine with DB allowlist, cooldown, max retries, and audit trail."""
 
 from __future__ import annotations
 
@@ -11,12 +11,13 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.models.allowlist import RenderServiceAllowlist
 from app.models.audit import AuditLog
 from app.models.incident import IncidentTimeline
 from app.models.node import Node
 from app.models.recovery import RecoveryAction
 from app.models.user import User
-from app.services.docker_proxy import DockerProxyClient, DockerProxyError
+from app.services.render_provider import RenderApiProvider, RenderProviderError
 
 
 def _record_recovery_audit(
@@ -36,7 +37,7 @@ def _record_recovery_audit(
             method="POST",
             path=f"/api/v1/recovery/{recovery.id}",
             status_code=status_code,
-            details=details or {"status": recovery.status, "target_container": recovery.target_container},
+            details=details or {"status": recovery.status, "target_service_id": recovery.target_container},
         )
     )
     if recovery.incident_id is not None:
@@ -45,7 +46,7 @@ def _record_recovery_audit(
                 incident_id=recovery.incident_id,
                 actor_id=user.id,
                 event_type=action_name.lower(),
-                message=f"Recovery '{recovery.target_container}' -> {recovery.status}",
+                message=f"Render recovery '{recovery.target_container}' -> {recovery.status}",
                 metadata_json=details,
             )
         )
@@ -55,23 +56,33 @@ def _ensure_utc(dt: datetime) -> datetime:
     return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt
 
 
+def _get_allowlisted_service(db: Session, service_id: str) -> RenderServiceAllowlist:
+    entry = db.scalar(
+        select(RenderServiceAllowlist).where(
+            RenderServiceAllowlist.service_id == service_id,
+            RenderServiceAllowlist.is_active.is_(True),
+        )
+    )
+    if entry is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Render service '{service_id}' is not in the DB allowlist",
+        )
+    return entry
+
+
 def propose_recovery(
     db: Session,
     user: User,
     node: Node,
     target_container: str,
     incident_id: uuid.UUID | None = None,
-    action_type: str = "restart_container",
+    action_type: str = "restart_render_service",
     is_simulated: bool = False,
 ) -> RecoveryAction:
     settings = get_settings()
-    if target_container not in settings.allowed_containers_set:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Container '{target_container}' is not in RECOVERY_ALLOWED_CONTAINERS allowlist",
-        )
+    _get_allowlisted_service(db, target_container)
 
-    # Cooldown check against recent executed/approved actions for the same node + container
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=settings.RECOVERY_COOLDOWN_SECONDS)
     recent = db.scalar(
         select(RecoveryAction)
@@ -137,14 +148,11 @@ def execute_recovery(
     db: Session,
     user: User,
     recovery: RecoveryAction,
-    docker_client: DockerProxyClient | None = None,
+    provider: RenderApiProvider | None = None,
 ) -> RecoveryAction:
     settings = get_settings()
-    if recovery.target_container not in settings.allowed_containers_set:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail=f"Container '{recovery.target_container}' is not allowlisted",
-        )
+    allow_entry = _get_allowlisted_service(db, recovery.target_container)
+
     if recovery.status not in {"approved", "failed"}:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -156,7 +164,6 @@ def execute_recovery(
             detail=f"Max retries ({settings.RECOVERY_MAX_RETRIES}) reached for this recovery action",
         )
 
-    # Cooldown check on re-execution
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=settings.RECOVERY_COOLDOWN_SECONDS)
     other_recent = db.scalar(
         select(RecoveryAction)
@@ -180,11 +187,18 @@ def execute_recovery(
     _record_recovery_audit(db, user, "RECOVERY_EXECUTING", recovery)
     db.commit()
 
-    proxy = docker_client or DockerProxyClient()
+    node = db.get(Node, recovery.node_id)
+    health_url = allow_entry.health_url or (node.health_url if node else None)
+
+    render_provider = provider or RenderApiProvider()
     start = time.perf_counter()
     try:
-        proxy.restart_container(recovery.target_container)
-        healthy, msg = proxy.verify_container_healthy(recovery.target_container)
+        render_provider.restart_service(recovery.target_container)
+        healthy, msg = render_provider.verify_service_healthy(
+            health_url=health_url,
+            timeout_seconds=15.0,
+            poll_interval_seconds=0.5,
+        )
         duration_ms = int((time.perf_counter() - start) * 1000)
         recovery.duration_ms = duration_ms
         if healthy:
@@ -199,7 +213,7 @@ def execute_recovery(
             _record_recovery_audit(
                 db, user, "RECOVERY_FAILED", recovery, status_code=500, details={"duration_ms": duration_ms, "message": msg}
             )
-    except DockerProxyError as exc:
+    except RenderProviderError as exc:
         duration_ms = int((time.perf_counter() - start) * 1000)
         recovery.duration_ms = duration_ms
         recovery.status = "failed"

@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for nodes and telemetry metrics."""
+"""Pydantic v2 schemas for nodes and telemetry metrics (All-Render)."""
 
 from datetime import datetime
 from typing import Any, Literal
@@ -6,12 +6,17 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
+NodeType = Literal["RENDER_API", "RENDER_SERVICE", "AWS"]
+
 
 class NodeRegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     hostname: str = Field(min_length=1, max_length=255)
     ip_address: str | None = Field(default=None, max_length=64)
-    environment: Literal["local", "aws"] = "local"
+    environment: Literal["local", "aws", "render"] = "render"
+    node_type: NodeType = "RENDER_SERVICE"
+    health_url: str | None = Field(default=None, max_length=512)
+    render_service_id: str | None = Field(default=None, max_length=128)
     is_simulated: bool = False
     os_info: str | None = Field(default=None, max_length=255)
     cpu_cores: int | None = Field(default=None, ge=1)
@@ -27,6 +32,12 @@ class NodeOut(BaseModel):
     hostname: str
     ip_address: str | None
     environment: str
+    node_type: str
+    health_url: str | None
+    render_service_id: str | None
+    probe_status: str
+    last_probe_at: datetime | None
+    consecutive_failures: int
     is_simulated: bool
     status: str
     os_info: str | None
@@ -45,11 +56,13 @@ class NodeRegisterResponse(BaseModel):
 class MetricIngestRequest(BaseModel):
     cpu_percent: float = Field(ge=0.0, le=100.0)
     memory_percent: float = Field(ge=0.0, le=100.0)
-    disk_percent: float = Field(ge=0.0, le=100.0)
+    disk_percent: float = Field(ge=0.0, le=100.0, default=0.0)
     net_rx_bytes: float = Field(ge=0.0, default=0.0)
     net_tx_bytes: float = Field(ge=0.0, default=0.0)
     uptime_seconds: float = Field(ge=0.0, default=0.0)
     app_latency_ms: float | None = Field(default=None, ge=0.0)
+    error_rate: float = Field(ge=0.0, le=100.0, default=0.0)
+    source: str = Field(default="container_agent", max_length=32)
     container_restarts: int = Field(ge=0, default=0)
     container_health: dict[str, Any] | None = None
     is_simulated: bool = False
@@ -68,6 +81,8 @@ class MetricOut(BaseModel):
     net_tx_bytes: float
     uptime_seconds: float
     app_latency_ms: float | None
+    error_rate: float
+    source: str
     container_restarts: int
     container_health: dict[str, Any] | None
     is_simulated: bool

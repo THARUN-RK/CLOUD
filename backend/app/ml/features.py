@@ -13,6 +13,8 @@ FEATURE_COLUMNS: list[str] = [
     "net_rx_bytes",
     "net_tx_bytes",
     "app_latency_ms",
+    "error_rate",
+    "probe_failures",
     "container_restarts",
     "cpu_roll_mean",
     "cpu_roll_std",
@@ -20,6 +22,7 @@ FEATURE_COLUMNS: list[str] = [
     "mem_roll_std",
     "latency_roll_mean",
     "latency_roll_std",
+    "error_roll_mean",
 ]
 
 ROLLING_WINDOW = 5
@@ -31,10 +34,22 @@ def build_feature_dataframe(rows: Sequence[dict] | pd.DataFrame, window: int = R
     if df.empty:
         return pd.DataFrame(columns=FEATURE_COLUMNS)
 
-    for col in ("cpu_percent", "memory_percent", "disk_percent", "net_rx_bytes", "net_tx_bytes", "app_latency_ms", "container_restarts"):
+    for col in (
+        "cpu_percent",
+        "memory_percent",
+        "disk_percent",
+        "net_rx_bytes",
+        "net_tx_bytes",
+        "app_latency_ms",
+        "error_rate",
+        "probe_failures",
+        "container_restarts",
+    ):
         if col not in df.columns:
             df[col] = 0.0
     df["app_latency_ms"] = df["app_latency_ms"].fillna(20.0).astype(float)
+    df["error_rate"] = df["error_rate"].fillna(0.0).astype(float)
+    df["probe_failures"] = df["probe_failures"].fillna(0.0).astype(float)
     df["container_restarts"] = df["container_restarts"].fillna(0).astype(float)
 
     df["cpu_roll_mean"] = df["cpu_percent"].rolling(window=window, min_periods=1).mean()
@@ -43,6 +58,7 @@ def build_feature_dataframe(rows: Sequence[dict] | pd.DataFrame, window: int = R
     df["mem_roll_std"] = df["memory_percent"].rolling(window=window, min_periods=1).std().fillna(0.0)
     df["latency_roll_mean"] = df["app_latency_ms"].rolling(window=window, min_periods=1).mean()
     df["latency_roll_std"] = df["app_latency_ms"].rolling(window=window, min_periods=1).std().fillna(0.0)
+    df["error_roll_mean"] = df["error_rate"].rolling(window=window, min_periods=1).mean()
 
     return df[FEATURE_COLUMNS].astype(float)
 

@@ -1,5 +1,5 @@
 {
-  "generated_at": "2026-11-29T07:18:58.267370+00:00",
+  "generated_at": "2026-11-29T16:33:12.488718+00:00",
   "data_path": "ml\\data\\baseline_telemetry.csv",
   "data_source": "SIMULATED",
   "total_samples": 1000,
@@ -13,13 +13,13 @@
     "critical_cutoff": -0.14
   },
   "isolation_forest": {
-    "precision": 0.748,
+    "precision": 0.754,
     "recall": 1.0,
-    "f1": 0.8559,
-    "false_positive_rate": 0.1561,
+    "f1": 0.8597,
+    "false_positive_rate": 0.1512,
     "tp": 95,
-    "fp": 32,
-    "tn": 173,
+    "fp": 31,
+    "tn": 174,
     "fn": 0
   },
   "z_score_baseline": {
