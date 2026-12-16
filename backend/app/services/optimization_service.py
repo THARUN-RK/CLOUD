@@ -171,22 +171,28 @@ def analyze_idle_resources(db: Session, node: Node, window_size: int = 50) -> li
 
 
 def build_hybrid_summary(db: Session) -> dict[str, Any]:
-    """Build Local vs AWS node summary (AWS marked NOT VERIFIED when untestable locally)."""
+    """Build Render vs External Free-Cloud (Koyeb / HF Spaces) node summary."""
     nodes = list(db.scalars(select(Node).order_by(Node.created_at.desc())).all())
     local_nodes = []
+    external_nodes = []
     aws_nodes = []
     for n in nodes:
         util = compute_node_utilization(db, n)
         if n.environment == "aws":
             util["aws_verification_status"] = "NOT VERIFIED"
             aws_nodes.append(util)
+        elif n.environment == "external" or n.node_type == "EXTERNAL_CLOUD":
+            external_nodes.append(util)
         else:
             local_nodes.append(util)
 
     return {
         "local_count": len(local_nodes),
+        "external_count": len(external_nodes),
         "aws_count": len(aws_nodes),
+        "external_note": "External free-tier nodes (Koyeb / Hugging Face Spaces) use the same embedded telemetry & /health probe.",
         "aws_verification_note": "AWS EC2 agent telemetry is NOT VERIFIED in this local environment (no AWS credentials).",
         "local_nodes": local_nodes,
+        "external_nodes": external_nodes,
         "aws_nodes": aws_nodes,
     }

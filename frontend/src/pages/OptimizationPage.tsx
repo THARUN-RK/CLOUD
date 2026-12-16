@@ -88,13 +88,13 @@ export function OptimizationPage() {
             </div>
           </div>
           <div className="rounded-xl border border-slate-800 bg-[#111827] p-4">
-            <h3 className="text-sm font-semibold text-white">AWS EC2 Nodes ({hybrid.aws_count}) — NOT VERIFIED</h3>
-            <p className="mt-1 text-xs text-amber-300">{hybrid.aws_verification_note}</p>
+            <h3 className="text-sm font-semibold text-white">External Free-Cloud Nodes ({hybrid.external_count ?? 0})</h3>
+            <p className="mt-1 text-xs text-teal-300">{hybrid.external_note || 'Koyeb / Hugging Face Spaces free-tier nodes'}</p>
             <div className="mt-2 space-y-2 text-xs text-slate-300">
-              {hybrid.aws_nodes.map((an) => (
-                <div key={an.node_id} className="flex items-center justify-between rounded bg-slate-900/70 p-2">
-                  <span>{an.node_name}</span>
-                  <span className="text-amber-300">{an.aws_verification_status}</span>
+              {(hybrid.external_nodes || []).map((en) => (
+                <div key={en.node_id} className="flex items-center justify-between rounded bg-slate-900/70 p-2">
+                  <span>{en.node_name} (avg CPU {en.avg_cpu_percent ?? '—'}%)</span>
+                  <SourceBadge simulated={en.is_simulated} />
                 </div>
               ))}
             </div>

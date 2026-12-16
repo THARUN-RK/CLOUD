@@ -23,8 +23,8 @@ export function InfrastructurePage() {
 
   const [name, setName] = useState('')
   const [hostname, setHostname] = useState('orders.onrender.com')
-  const [env, setEnv] = useState<'render' | 'aws' | 'local'>('render')
-  const [nodeType, setNodeType] = useState<'RENDER_SERVICE' | 'RENDER_API' | 'AWS'>('RENDER_SERVICE')
+  const [env, setEnv] = useState<'render' | 'external' | 'local'>('render')
+  const [nodeType, setNodeType] = useState<'RENDER_SERVICE' | 'RENDER_API' | 'EXTERNAL_CLOUD'>('RENDER_SERVICE')
   const [healthUrl, setHealthUrl] = useState('')
   const [renderServiceId, setRenderServiceId] = useState('')
   const [isSim, setIsSim] = useState(false)
@@ -83,16 +83,16 @@ export function InfrastructurePage() {
     <div className="space-y-6">
       <SectionHeader
         title="Infrastructure & Hybrid Inventory"
-        subtitle="Render Web Services (RENDER_API / RENDER_SERVICE) & optional AWS nodes"
+        subtitle="Render Web Services (RENDER_API / RENDER_SERVICE) & External Free-Cloud nodes (Koyeb / HF Spaces)"
       />
 
       {error && <ErrorBanner message={error} />}
 
       {hybrid && (
-        <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-200">
-          <Cloud className="mr-2 inline h-4 w-4 text-amber-300" />
-          <strong>Hybrid Status:</strong> {hybrid.local_count} Render/Local node(s), {hybrid.aws_count} AWS node(s).{' '}
-          {hybrid.aws_verification_note}
+        <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-4 text-xs text-teal-200">
+          <Cloud className="mr-2 inline h-4 w-4 text-teal-300" />
+          <strong>Hybrid Status:</strong> {hybrid.local_count} Render/Local node(s), {hybrid.external_count ?? 0} External Free-Cloud node(s).{' '}
+          {hybrid.external_note || 'External free-tier nodes (Koyeb / Hugging Face Spaces) use the same embedded telemetry & /health probe.'}
         </div>
       )}
 
@@ -121,15 +121,15 @@ export function InfrastructurePage() {
             <select
               value={nodeType}
               onChange={(e) => {
-                const nt = e.target.value as 'RENDER_SERVICE' | 'RENDER_API' | 'AWS'
+                const nt = e.target.value as 'RENDER_SERVICE' | 'RENDER_API' | 'EXTERNAL_CLOUD'
                 setNodeType(nt)
-                setEnv(nt === 'AWS' ? 'aws' : 'render')
+                setEnv(nt === 'EXTERNAL_CLOUD' ? 'external' : 'render')
               }}
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
             >
               <option value="RENDER_SERVICE">RENDER_SERVICE</option>
               <option value="RENDER_API">RENDER_API</option>
-              <option value="AWS">AWS (NOT VERIFIED)</option>
+              <option value="EXTERNAL_CLOUD">EXTERNAL_CLOUD (Koyeb / HF Spaces)</option>
             </select>
             <input
               type="url"

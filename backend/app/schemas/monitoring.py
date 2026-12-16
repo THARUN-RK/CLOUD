@@ -6,14 +6,14 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
-NodeType = Literal["RENDER_API", "RENDER_SERVICE", "AWS"]
+NodeType = Literal["RENDER_API", "RENDER_SERVICE", "EXTERNAL_CLOUD", "AWS"]
 
 
 class NodeRegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     hostname: str = Field(min_length=1, max_length=255)
     ip_address: str | None = Field(default=None, max_length=64)
-    environment: Literal["local", "aws", "render"] = "render"
+    environment: Literal["local", "aws", "render", "external"] = "render"
     node_type: NodeType = "RENDER_SERVICE"
     health_url: str | None = Field(default=None, max_length=512)
     render_service_id: str | None = Field(default=None, max_length=128)

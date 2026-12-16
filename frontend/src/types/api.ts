@@ -14,8 +14,8 @@ export interface NodeItem {
   name: string
   hostname: string
   ip_address: string | null
-  environment: 'local' | 'aws' | 'render'
-  node_type: 'RENDER_API' | 'RENDER_SERVICE' | 'AWS'
+  environment: 'local' | 'aws' | 'render' | 'external'
+  node_type: 'RENDER_API' | 'RENDER_SERVICE' | 'EXTERNAL_CLOUD' | 'AWS'
   health_url: string | null
   render_service_id: string | null
   probe_status: string
@@ -144,9 +144,12 @@ export interface NodeUtilization {
 
 export interface HybridSummary {
   local_count: number
+  external_count?: number
   aws_count: number
+  external_note?: string
   aws_verification_note: string
   local_nodes: NodeUtilization[]
+  external_nodes?: NodeUtilization[]
   aws_nodes: NodeUtilization[]
 }
 

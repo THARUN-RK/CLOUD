@@ -153,8 +153,8 @@ export const api = {
   registerNode: (payload: {
     name: string
     hostname: string
-    environment: 'local' | 'aws' | 'render'
-    node_type: 'RENDER_API' | 'RENDER_SERVICE' | 'AWS'
+    environment: 'local' | 'aws' | 'render' | 'external'
+    node_type: 'RENDER_API' | 'RENDER_SERVICE' | 'EXTERNAL_CLOUD' | 'AWS'
     health_url?: string | null
     render_service_id?: string | null
     is_simulated: boolean

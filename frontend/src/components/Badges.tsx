@@ -30,6 +30,7 @@ export function NodeTypeBadge({ nodeType }: { nodeType: string }) {
   const styles: Record<string, string> = {
     RENDER_API: 'bg-indigo-500/15 text-indigo-300 border-indigo-500/30',
     RENDER_SERVICE: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+    EXTERNAL_CLOUD: 'bg-teal-500/15 text-teal-300 border-teal-500/30',
     AWS: 'bg-amber-500/15 text-amber-300 border-amber-500/30',
   }
   return (
