@@ -66,8 +66,15 @@ async function request<T>(path: string, options: RequestInit = {}, retries = 2):
   }
 
   for (let attempt = 0; attempt <= retries; attempt++) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), 15000)
     try {
-      const resp = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
+      const resp = await fetch(`${API_BASE_URL}${path}`, {
+        ...options,
+        headers,
+        signal: controller.signal,
+      })
+      clearTimeout(timer)
       if (resp.status === 502 || resp.status === 503 || resp.status === 504) {
         notifyWaking(true)
         if (attempt < retries) {
@@ -89,8 +96,10 @@ async function request<T>(path: string, options: RequestInit = {}, retries = 2):
       }
       return resp.json() as Promise<T>
     } catch (err) {
-      const isNetworkErr = err instanceof TypeError
-      if (isNetworkErr) {
+      clearTimeout(timer)
+      const isTimeoutOrNetwork =
+        err instanceof TypeError || (err instanceof DOMException && err.name === 'AbortError')
+      if (isTimeoutOrNetwork) {
         notifyWaking(true)
         if (attempt < retries) {
           await new Promise((r) => setTimeout(r, 3000))
