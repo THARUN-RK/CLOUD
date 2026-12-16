@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Activity,
   AlertOctagon,
@@ -6,6 +6,7 @@ import {
   Coins,
   FileBarChart2,
   LayoutDashboard,
+  Loader2,
   LogOut,
   SearchCheck,
   Server,
@@ -14,6 +15,7 @@ import {
   Wrench,
 } from 'lucide-react'
 import { AuthProvider, useAuth } from './context/AuthContext'
+import { pingBackendHealth, subscribeBackendWaking } from './lib/api'
 import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { InfrastructurePage } from './pages/InfrastructurePage'
@@ -52,19 +54,65 @@ const NAV_ITEMS: { key: PageKey; label: string; icon: React.ComponentType<{ clas
   { key: 'settings', label: 'Settings', icon: Settings },
 ]
 
+function ColdStartBanner() {
+  const [waking, setWaking] = useState(false)
+
+  useEffect(() => {
+    const unsub = subscribeBackendWaking(setWaking)
+    return unsub
+  }, [])
+
+  useEffect(() => {
+    if (!waking) return
+    const timer = setInterval(() => {
+      pingBackendHealth()
+    }, 5000)
+    return () => clearInterval(timer)
+  }, [waking])
+
+  if (!waking) return null
+
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs text-amber-200">
+      <div className="flex items-center gap-2">
+        <Loader2 className="h-4 w-4 animate-spin text-amber-300" />
+        <span>Backend waking up (Render cold start), retrying...</span>
+      </div>
+      <button
+        onClick={() => pingBackendHealth()}
+        className="rounded border border-amber-400/40 px-2.5 py-0.5 font-medium text-amber-100 hover:bg-amber-500/20"
+      >
+        Retry Now
+      </button>
+    </div>
+  )
+}
+
 function Shell() {
   const { user, loading, logout } = useAuth()
   const [page, setPage] = useState<PageKey>('overview')
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#090d16]">
-        <LoadingCard label="Restoring session..." />
+      <div className="flex min-h-screen flex-col bg-[#090d16]">
+        <ColdStartBanner />
+        <div className="flex flex-1 items-center justify-center">
+          <LoadingCard label="Restoring session..." />
+        </div>
       </div>
     )
   }
 
-  if (!user) return <LoginPage />
+  if (!user) {
+    return (
+      <div className="flex min-h-screen flex-col bg-[#090d16]">
+        <ColdStartBanner />
+        <div className="flex-1">
+          <LoginPage />
+        </div>
+      </div>
+    )
+  }
 
   const renderPage = () => {
     switch (page) {
@@ -131,7 +179,10 @@ function Shell() {
         </div>
       </aside>
 
-      <main className="flex-1 overflow-y-auto p-6 lg:p-8">{renderPage()}</main>
+      <main className="flex-1 overflow-y-auto">
+        <ColdStartBanner />
+        <div className="p-6 lg:p-8">{renderPage()}</div>
+      </main>
     </div>
   )
 }

@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 30
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
 
-    CORS_ORIGINS: str = "http://127.0.0.1:5173"
+    CORS_ORIGINS: str = "https://tharun-rk.github.io,http://127.0.0.1:5173"
     LOGIN_RATE_LIMIT: str = "10/minute"
 
     # Self-healing & restricted Docker socket proxy

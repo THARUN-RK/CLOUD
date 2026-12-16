@@ -1,5 +1,7 @@
 # CloudSentry AI — All-Render Hybrid Cloud Monitoring & Self-Healing
 
+> **Live Dashboard (GitHub Pages):** https://tharun-rk.github.io/CLOUD/
+
 > B.E. CSE Final-Year Project
 
 ## Abstract
@@ -12,13 +14,16 @@ Cloud-hosted microservices suffer from delayed failure detection, noisy static-t
 In the initial local prototype, container restarts used `docker-socket-proxy` over `/var/run/docker.sock`. On Render's managed container platform, services do not have access to a host Docker daemon or `/var/run/docker.sock`—nor should a web API ever hold raw container-daemon privileges. CloudSentry AI therefore replaces Docker-socket healing with `RenderApiProvider`, which executes allowlisted restarts via Render's authenticated REST API (`POST https://api.render.com/v1/services/{serviceId}/restart`), followed by `/health` polling verification and full RBAC + audit logging.
 
 ## AWS Verification Status
-**AWS EC2 telemetry and deployment are `NOT VERIFIED`** in this environment because AWS credentials were not available. See [docs/AWS_DEPLOYMENT_GUIDE.md](docs/AWS_DEPLOYMENT_GUIDE.md) for the untested guide.
+**AWS EC2 telemetry and deployment are `NOT VERIFIED`** in this environment because AWS credentials were not available. See [AWS Deployment Guide](/CLOUD/docs/AWS_DEPLOYMENT_GUIDE.md) for the untested guide.
 
 ## Architecture
-See [docs/DIAGRAMS.md](docs/DIAGRAMS.md) for Architecture, DFD, Use Case, Sequence, and 12-table ER diagrams.
+See [Architecture & Design Diagrams](/CLOUD/docs/DIAGRAMS.md) for Architecture, DFD, Use Case, Sequence, and 12-table ER diagrams.
 
-## Deployment (All-Render)
-Use the [render.yaml](render.yaml) Blueprint and follow [docs/RENDER_DEPLOY_GUIDE.md](docs/RENDER_DEPLOY_GUIDE.md).
+## Deployment (GitHub Pages Frontend + Render Backend)
+- **Frontend (GitHub Pages)**: Deployed automatically via [.github/workflows/deploy-pages.yml](.github/workflows/deploy-pages.yml) with `base: '/CLOUD/'`.
+  - Production API URL is configured via `VITE_API_URL` (see [frontend/.env.production](frontend/.env.production)) and WebSocket `wss://` URLs are derived automatically from it.
+  - Set **GitHub Repo Settings → Pages → Source = "GitHub Actions"** and add repository variable `VITE_API_URL` = your Render backend URL (`https://<your-backend>.onrender.com`).
+- **Backend & Sample Services (Render)**: Use [render.yaml](render.yaml) and follow [Render Deploy Guide](/CLOUD/docs/RENDER_DEPLOY_GUIDE.md). Set `CORS_ORIGINS=https://tharun-rk.github.io` on the Render backend.
 
 ### Local Test & Build Commands
 ```powershell
@@ -26,7 +31,7 @@ Use the [render.yaml](render.yaml) Blueprint and follow [docs/RENDER_DEPLOY_GUID
 cd backend
 ..\.venv\Scripts\python.exe -m pytest -v
 
-# Frontend production build
+# Frontend production build (under /CLOUD/)
 cd frontend
 npm run build
 
@@ -35,11 +40,11 @@ npm run build
 ```
 
 ## Evaluation Results
-- **ML Held-out Time-Ordered Split**: [docs/evaluation/phase3_ml_eval.json](docs/evaluation/phase3_ml_eval.json) (`IsolationForest F1=0.8597` vs `Z-Score F1=0.7787`)
-- **All-Render 12-Chaos-Injection Benchmark**: [docs/evaluation/render_step8_eval.json](docs/evaluation/render_step8_eval.json) & [docs/evaluation/render_step8_report.md](docs/evaluation/render_step8_report.md)
+- **ML Held-out Time-Ordered Split**: [phase3_ml_eval.json](/CLOUD/docs/evaluation/phase3_ml_eval.json) (`IsolationForest F1=0.8597` vs `Z-Score F1=0.7787`)
+- **All-Render 12-Chaos-Injection Benchmark**: [render_step8_eval.json](/CLOUD/docs/evaluation/render_step8_eval.json) & [render_step8_report.md](/CLOUD/docs/evaluation/render_step8_report.md)
 
 ## Docs & Deliverables
-- [docs/DIAGRAMS.md](docs/DIAGRAMS.md) — Mermaid Architecture, DFD, Use Case, Sequence, ER
-- [docs/PRESENTATION_OUTLINE.md](docs/PRESENTATION_OUTLINE.md) — 12-slide presentation outline
-- [docs/VERIFICATION_CHECKLIST.md](docs/VERIFICATION_CHECKLIST.md) — "Must prove" evidence & security checklist
-- [docs/RENDER_DEPLOY_GUIDE.md](docs/RENDER_DEPLOY_GUIDE.md) — Step-by-step Render Blueprint guide
+- [Architecture & Design Diagrams](/CLOUD/docs/DIAGRAMS.md) — Mermaid Architecture, DFD, Use Case, Sequence, ER
+- [12-Slide Presentation Outline](/CLOUD/docs/PRESENTATION_OUTLINE.md)
+- [Verification & Security Checklist](/CLOUD/docs/VERIFICATION_CHECKLIST.md)
+- [Render Deploy Guide](/CLOUD/docs/RENDER_DEPLOY_GUIDE.md)

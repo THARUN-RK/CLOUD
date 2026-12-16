@@ -41,7 +41,21 @@ export function clearTokens(): void {
   localStorage.removeItem(REFRESH_KEY)
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+type WakingListener = (waking: boolean) => void
+const wakingListeners = new Set<WakingListener>()
+
+export function subscribeBackendWaking(listener: WakingListener): () => void {
+  wakingListeners.add(listener)
+  return () => {
+    wakingListeners.delete(listener)
+  }
+}
+
+function notifyWaking(waking: boolean) {
+  wakingListeners.forEach((fn) => fn(waking))
+}
+
+async function request<T>(path: string, options: RequestInit = {}, retries = 2): Promise<T> {
   const token = getAccessToken()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -51,18 +65,58 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     headers['Authorization'] = `Bearer ${token}`
   }
 
-  const resp = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
-  if (!resp.ok) {
-    let detail = `HTTP ${resp.status}`
+  for (let attempt = 0; attempt <= retries; attempt++) {
     try {
-      const errBody = await resp.json()
-      if (errBody?.detail) detail = String(errBody.detail)
-    } catch {
-      // ignore non-json error body
+      const resp = await fetch(`${API_BASE_URL}${path}`, { ...options, headers })
+      if (resp.status === 502 || resp.status === 503 || resp.status === 504) {
+        notifyWaking(true)
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 3000))
+          continue
+        }
+        throw new Error('Backend waking up (Render cold start), please retry shortly.')
+      }
+      notifyWaking(false)
+      if (!resp.ok) {
+        let detail = `HTTP ${resp.status}`
+        try {
+          const errBody = await resp.json()
+          if (errBody?.detail) detail = String(errBody.detail)
+        } catch {
+          // ignore non-json error body
+        }
+        throw new Error(detail)
+      }
+      return resp.json() as Promise<T>
+    } catch (err) {
+      const isNetworkErr = err instanceof TypeError
+      if (isNetworkErr) {
+        notifyWaking(true)
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 3000))
+          continue
+        }
+        throw new Error('Backend waking up (Render cold start), retrying...')
+      }
+      throw err
     }
-    throw new Error(detail)
   }
-  return resp.json() as Promise<T>
+  throw new Error('Backend unreachable')
+}
+
+export async function pingBackendHealth(): Promise<boolean> {
+  try {
+    const resp = await fetch(`${API_BASE_URL}/health`)
+    if (resp.ok) {
+      notifyWaking(false)
+      return true
+    }
+    notifyWaking(true)
+    return false
+  } catch {
+    notifyWaking(true)
+    return false
+  }
 }
 
 export const api = {
