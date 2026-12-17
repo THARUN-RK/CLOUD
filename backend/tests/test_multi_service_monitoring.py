@@ -128,7 +128,7 @@ def test_multi_service_registration_ownership_pause_resume_edit_delete_and_isola
             asyncio.run(probe_all_render_services())
 
     nodes_after = {n["id"]: n for n in client.get("/api/v1/nodes", headers=op1_headers).json()}
-    assert nodes_after[str(failing_id)]["app_state"] == "OFFLINE"
+    assert nodes_after[str(failing_id)]["app_state"] == "UNHEALTHY"
     for other_id in created_ids[1:]:
         assert nodes_after[other_id]["app_state"] == "HEALTHY"
 
@@ -176,3 +176,54 @@ def test_multi_service_registration_ownership_pause_resume_edit_delete_and_isola
     del_r = client.delete(f"/api/v1/nodes/{created_ids[4]}", headers=op1_headers)
     assert del_r.status_code == 204
     assert len(client.get("/api/v1/nodes", headers=op1_headers).json()) == 4
+
+
+def test_http_status_health_check_mapping_200_302_404_500_503_and_ws(
+    client: TestClient, db_session: Session
+) -> None:
+    """Verify exact HTTP status classification (200->HEALTHY, 302/404->DEGRADED, 500/503/timeout->UNHEALTHY) + WS broadcast."""
+    headers = _create_user_headers(client, db_session, "status_op", "operator")
+    token = headers["Authorization"].split(" ", 1)[1]
+    reg = client.post(
+        "/api/v1/nodes/register",
+        headers=headers,
+        json={
+            "name": "status-test-svc",
+            "hostname": "status-test.example.com",
+            "health_url": "https://status-test.example.com/health",
+            "environment": "production",
+            "cloud_provider": "custom",
+            "node_type": "EXTERNAL_CLOUD",
+        },
+    )
+    assert reg.status_code == 201
+    node_id = reg.json()["node"]["id"]
+    node = db_session.get(Node, uuid.UUID(node_id))
+    assert node is not None
+
+    cases = [
+        (200, "HEALTHY"),
+        (302, "DEGRADED"),
+        (404, "DEGRADED"),
+        (500, "UNHEALTHY"),
+        (503, "UNHEALTHY"),
+    ]
+    with client.websocket_connect(f"/api/v1/ws/metrics?token={token}") as ws:
+        assert ws.receive_json()["event"] == "connected"
+        for code, expected_state in cases:
+            mock_client = AsyncMock()
+            resp = MagicMock()
+            resp.status_code = code
+            mock_client.get.return_value = resp
+            res = asyncio.run(probe_node(db_session, node, http_client=mock_client))
+            assert res["probe_status"] == expected_state
+            assert res["app_state"] == expected_state
+            assert res["http_status"] == code
+            assert res["latency_ms"] is not None
+            ws_evt = ws.receive_json()
+            assert ws_evt["event"] == "probe_updated"
+            assert ws_evt["data"]["probe_status"] == expected_state
+            assert ws_evt["data"]["http_status"] == code
+
+    hc = client.get(f"/api/v1/nodes/{node_id}/health-checks", headers=headers).json()
+    assert [m["http_status"] for m in hc] == [200, 302, 404, 500, 503]

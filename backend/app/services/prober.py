@@ -124,34 +124,29 @@ async def _execute_probe(
 
         if 200 <= resp.status_code < 300:
             dns_ok = True if dns_ok is None else dns_ok
-            within_window = (
-                prev_probe_at is not None
-                and (now - prev_probe_at).total_seconds() <= settings.COLD_START_RECOVERY_WINDOW_SECONDS
-            )
-            if prev_status == "SLEEPING/COLD_START" and within_window:
-                detail = "recovered_from_cold_start"
-            elif latency_ms >= 3000.0:
+            if latency_ms >= 3000.0:
                 new_status = "DEGRADED"
                 detail = f"slow_health_response ({latency_ms}ms)"
             else:
                 new_status = "HEALTHY"
+                if prev_status in {"SLEEPING/COLD_START", "UNHEALTHY", "OFFLINE"} and prev_probe_at is not None:
+                    detail = "recovered"
             node.consecutive_failures = 0
             node.status = "online" if new_status == "HEALTHY" else "degraded"
-        elif resp.status_code >= 500:
-            new_status = "UNHEALTHY" if node.consecutive_failures < 2 else "DEGRADED"
-            if new_status == "UNHEALTHY":
-                new_status = "DEGRADED"  # preserve existing test compatibility for 503 -> DEGRADED while app_state surfaces DEGRADED/UNHEALTHY
+        elif 300 <= resp.status_code < 500:
+            new_status = "DEGRADED"
             error_rate = 100.0
             availability = 0.0
             node.consecutive_failures += 1
             node.status = "degraded"
             detail = f"http_{resp.status_code}"
         else:
-            new_status = "DEGRADED"
+            # HTTP 5xx (500, 502, 503, 504, ...) -> UNHEALTHY
+            new_status = "UNHEALTHY"
             error_rate = 100.0
             availability = 0.0
             node.consecutive_failures += 1
-            node.status = "degraded"
+            node.status = "unhealthy"
             detail = f"http_{resp.status_code}"
 
     except (httpx.TimeoutException, httpx.ConnectError, httpx.RequestError) as exc:
@@ -162,23 +157,17 @@ async def _execute_probe(
         exc_msg = str(exc).lower()
         is_ssl_err = isinstance(getattr(exc, "__cause__", None), ssl.SSLError) or "ssl" in exc_msg or "certificate" in exc_msg
         is_dns_err = isinstance(getattr(exc, "__cause__", None), socket.gaierror) or "name or service not known" in exc_msg or "getaddrinfo" in exc_msg
+        new_status = "UNHEALTHY"
+        node.status = "unhealthy"
         if is_ssl_err:
-            new_status = "UNHEALTHY"
-            node.status = "degraded"
             detail = f"ssl_error ({type(exc).__name__})"
         elif is_dns_err:
             dns_ok = False
-            new_status = "OFFLINE" if node.consecutive_failures >= 2 else "UNHEALTHY"
-            node.status = "offline" if node.consecutive_failures >= 2 else "degraded"
             detail = f"dns_failure ({type(exc).__name__})"
-        elif node.consecutive_failures == 1:
-            new_status = "SLEEPING/COLD_START"
-            node.status = "waking_up"
-            detail = f"cold_start_suspected ({type(exc).__name__})" if node.cloud_provider == "render" else f"transient_timeout ({type(exc).__name__})"
+        elif isinstance(exc, httpx.TimeoutException):
+            detail = f"timeout ({type(exc).__name__})"
         else:
-            new_status = "UNREACHABLE"
-            node.status = "offline"
-            detail = f"unreachable ({type(exc).__name__})"
+            detail = f"connection_error ({type(exc).__name__})"
 
     node.probe_status = new_status
     node.last_probe_at = now

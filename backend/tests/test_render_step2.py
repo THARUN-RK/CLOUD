@@ -108,26 +108,29 @@ def test_prober_distinguishes_cold_start_healthy_degraded_and_unreachable(db_ses
         )
         async with httpx.AsyncClient(transport=timeout_transport) as c:
             res1 = await probe_node(db_session, node, http_client=c)
-            assert res1["probe_status"] == "SLEEPING/COLD_START"
+            assert res1["probe_status"] == "UNHEALTHY"
             assert res1["source"] == "probe"
 
-        # 2. Recovery within window -> HEALTHY
+        # 2. Recovery -> HEALTHY
         ok_transport = httpx.MockTransport(lambda req: httpx.Response(200, json={"status": "healthy"}))
         async with httpx.AsyncClient(transport=ok_transport) as c:
             res2 = await probe_node(db_session, node, http_client=c)
             assert res2["probe_status"] == "HEALTHY"
-            assert res2["detail"] == "recovered_from_cold_start"
+            assert res2["detail"] == "recovered"
 
-        # 3. 503 response -> DEGRADED
+        # 3. 503 response -> UNHEALTHY
         err_transport = httpx.MockTransport(lambda req: httpx.Response(503, json={"status": "down"}))
         async with httpx.AsyncClient(transport=err_transport) as c:
             res3 = await probe_node(db_session, node, http_client=c)
-            assert res3["probe_status"] == "DEGRADED"
+            assert res3["probe_status"] == "UNHEALTHY"
+            assert res3["http_status"] == 503
 
-        # 4. Second consecutive failure (timeout after failure) -> UNREACHABLE
-        async with httpx.AsyncClient(transport=timeout_transport) as c:
+        # 4. 404 response -> DEGRADED
+        not_found_transport = httpx.MockTransport(lambda req: httpx.Response(404, json={"detail": "missing"}))
+        async with httpx.AsyncClient(transport=not_found_transport) as c:
             res4 = await probe_node(db_session, node, http_client=c)
-            assert res4["probe_status"] == "UNREACHABLE"
+            assert res4["probe_status"] == "DEGRADED"
+            assert res4["http_status"] == 404
 
     asyncio.run(run_probes())
 

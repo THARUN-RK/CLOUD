@@ -83,22 +83,22 @@ def test_scenarios_1_2_3_external_probing_states_and_node_update(client: TestCli
     assert res1["http_status"] == 200
     assert res1["last_success_probe_at"] is not None
 
-    # Scenario 3: Cold start (1st timeout -> SLEEPING / COLD_START, no incident)
+    # Scenario 3: Timeout -> UNHEALTHY
     timeout_client = AsyncMock()
     timeout_client.get.side_effect = httpx.TimeoutException("cold start")
     res_cs = asyncio.run(probe_node(db_session, node, http_client=timeout_client))
-    assert res_cs["app_state"] == "SLEEPING / COLD_START"
+    assert res_cs["app_state"] == "UNHEALTHY"
     assert res_cs["last_failure_probe_at"] is not None
 
-    # Recover from cold start
+    # Recover
     res_rec = asyncio.run(probe_node(db_session, node, http_client=ok_client))
     assert res_rec["app_state"] == "HEALTHY"
-    assert res_rec["detail"] == "recovered_from_cold_start"
+    assert res_rec["detail"] == "recovered"
 
-    # Scenario 2: Becomes unavailable (2 consecutive timeouts -> OFFLINE)
+    # Scenario 2: Becomes unavailable (timeout -> UNHEALTHY)
     asyncio.run(probe_node(db_session, node, http_client=timeout_client))
     res_off = asyncio.run(probe_node(db_session, node, http_client=timeout_client))
-    assert res_off["app_state"] == "OFFLINE"
+    assert res_off["app_state"] == "UNHEALTHY"
 
     hc = client.get(f"/api/v1/nodes/{node_id}/health-checks", headers=headers)
     assert hc.status_code == 200
