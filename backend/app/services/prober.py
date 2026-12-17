@@ -256,7 +256,6 @@ async def probe_all_render_services() -> None:
         nodes = list(
             db.scalars(
                 select(Node).where(
-                    Node.health_url.is_not(None),
                     Node.is_paused.is_(False),
                     Node.monitoring_method.in_(["agentless", "both"]),
                 )
@@ -264,6 +263,11 @@ async def probe_all_render_services() -> None:
         )
         async with httpx.AsyncClient(follow_redirects=False) as client:
             for node in nodes:
+                if not node.health_url and node.service_url:
+                    node.health_url = f"{node.service_url.rstrip('/')}/health"
+                    db.commit()
+                if not node.health_url:
+                    continue
                 last_p = _ensure_utc(node.last_probe_at)
                 if last_p is not None and (now - last_p).total_seconds() < max(5, node.probe_interval_seconds - 1):
                     continue

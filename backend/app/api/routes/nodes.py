@@ -137,6 +137,8 @@ def update_node(
         updates["cloud_provider"] = updates["cloud_provider"].lower()
     for field, value in updates.items():
         setattr(node, field, value)
+    if not node.health_url and node.service_url:
+        node.health_url = f"{node.service_url.rstrip('/')}/health"
 
     db.commit()
     db.refresh(node)
@@ -303,13 +305,17 @@ async def ingest_node_metrics(
 @router.post("/{node_id}/probe")
 async def trigger_node_probe(
     node_id: uuid.UUID,
-    _: User = Depends(require_roles("admin", "operator")),
+    current_user: User = Depends(require_roles("admin", "operator")),
     db: Session = Depends(get_db),
 ) -> dict:
     """Trigger an immediate external /health probe for a node (with DNS & SSL checks)."""
-    node = db.get(Node, node_id)
-    if node is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    node = _require_node_access(db.get(Node, node_id), current_user)
+    if not node.health_url and node.service_url:
+        node.health_url = f"{node.service_url.rstrip('/')}/health"
+        db.commit()
+    if node.is_paused:
+        node.is_paused = False
+        db.commit()
     return await probe_node(db, node, check_tls_dns=True)
 
 

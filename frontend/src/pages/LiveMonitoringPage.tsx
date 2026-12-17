@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { Activity, AlertTriangle, BrainCircuit, Cpu, Globe, Radio } from 'lucide-react'
 import { api, getAccessToken, getWsBaseUrl } from '../lib/api'
+import { useAuth } from '../context/AuthContext'
 import type { AnomalyEvent, IncidentItem, MetricItem, NodeItem } from '../types/api'
 import {
   EmptyState,
@@ -15,6 +16,7 @@ import {
 } from '../components/Badges'
 
 export function LiveMonitoringPage({ initialNodeId }: { initialNodeId?: string } = {}) {
+  const { canOperate } = useAuth()
   const [nodes, setNodes] = useState<NodeItem[]>([])
   const [selectedNodeId, setSelectedNodeId] = useState<string>(initialNodeId || '')
   const [agentMetrics, setAgentMetrics] = useState<MetricItem[]>([])
@@ -22,6 +24,7 @@ export function LiveMonitoringPage({ initialNodeId }: { initialNodeId?: string }
   const [anomalies, setAnomalies] = useState<AnomalyEvent[]>([])
   const [incidents, setIncidents] = useState<IncidentItem[]>([])
   const [wsConnected, setWsConnected] = useState(false)
+  const [probing, setProbing] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
@@ -97,10 +100,27 @@ export function LiveMonitoringPage({ initialNodeId }: { initialNodeId?: string }
     return () => ws.close()
   }, [selectedNodeId, loadNodeDetails])
 
+  const handleProbeNow = async () => {
+    if (!selectedNodeId) return
+    setError(null)
+    setProbing(true)
+    try {
+      await api.probeNode(selectedNodeId)
+      loadNodeDetails(selectedNodeId)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Probe failed')
+    } finally {
+      setProbing(false)
+    }
+  }
+
   if (loading) return <LoadingCard />
   if (error) return <ErrorBanner message={error} />
 
   const selectedNode = nodes.find((n) => n.id === selectedNodeId)
+  const latestProbe = probeHistory.length > 0 ? probeHistory[probeHistory.length - 1] : null
+  const latestProbeDetail =
+    (latestProbe?.container_health?.probe as { detail?: string } | undefined)?.detail || null
 
   const agentChartData = agentMetrics.map((m) => ({
     time: new Date(m.recorded_at).toLocaleTimeString(),
@@ -135,6 +155,15 @@ export function LiveMonitoringPage({ initialNodeId }: { initialNodeId?: string }
               <Radio className="h-3.5 w-3.5" /> {wsConnected ? 'WS Live' : 'WS Disconnected'}
             </span>
             {selectedNode && <SourceBadge simulated={selectedNode.is_simulated} />}
+            {canOperate && selectedNode && (
+              <button
+                onClick={handleProbeNow}
+                disabled={probing}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-sky-500 disabled:opacity-60"
+              >
+                <Activity className="h-3.5 w-3.5" /> {probing ? 'Probing...' : 'Probe Now'}
+              </button>
+            )}
             <select
               value={selectedNodeId}
               onChange={(e) => setSelectedNodeId(e.target.value)}
@@ -181,12 +210,19 @@ export function LiveMonitoringPage({ initialNodeId }: { initialNodeId?: string }
           </div>
           <div>
             <p className="text-xs text-slate-400">Last External Check</p>
-            <p className="mt-1 text-xs text-slate-300">
-              OK: {selectedNode.last_success_probe_at ? new Date(selectedNode.last_success_probe_at).toLocaleTimeString() : 'Never'}
+            <p className="mt-1 text-xs text-slate-200">
+              Checked: {selectedNode.last_probe_at ? new Date(selectedNode.last_probe_at).toLocaleTimeString() : 'Never'}
             </p>
-            <p className="text-xs text-slate-400">
+            <p className="text-[11px] text-slate-400">
+              HTTP: {latestProbe?.http_status ?? '—'} · Latency: {latestProbe?.app_latency_ms != null ? `${latestProbe.app_latency_ms} ms` : '—'}
+            </p>
+            <p className="text-[11px] text-slate-400">
+              OK: {selectedNode.last_success_probe_at ? new Date(selectedNode.last_success_probe_at).toLocaleTimeString() : 'Never'} ·{' '}
               Fail: {selectedNode.last_failure_probe_at ? new Date(selectedNode.last_failure_probe_at).toLocaleTimeString() : 'None'}
             </p>
+            {latestProbeDetail && latestProbeDetail !== 'ok' && (
+              <p className="mt-0.5 text-[11px] text-rose-400">Detail: {latestProbeDetail}</p>
+            )}
           </div>
         </div>
       )}
@@ -297,21 +333,28 @@ export function LiveMonitoringPage({ initialNodeId }: { initialNodeId?: string }
                       <th className="py-1.5">HTTP</th>
                       <th className="py-1.5">Latency</th>
                       <th className="py-1.5">Avail</th>
+                      <th className="py-1.5">Status / Error</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-800">
-                    {[...probeHistory].reverse().slice(0, 12).map((p) => (
-                      <tr key={p.id}>
-                        <td className="py-1.5 text-slate-400">{new Date(p.recorded_at).toLocaleTimeString()}</td>
-                        <td className="py-1.5 text-slate-200">{p.http_status ?? 'ERR'}</td>
-                        <td className="py-1.5 text-slate-200">{p.app_latency_ms != null ? `${p.app_latency_ms} ms` : '—'}</td>
-                        <td className="py-1.5">
-                          <span className={(p.availability ?? 0) >= 100 ? 'text-emerald-400' : 'text-rose-400'}>
-                            {(p.availability ?? 0) >= 100 ? 'UP' : 'DOWN'}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
+                    {[...probeHistory].reverse().slice(0, 12).map((p) => {
+                      const probeInfo = (p.container_health?.probe as { status?: string; detail?: string } | undefined) || {}
+                      return (
+                        <tr key={p.id}>
+                          <td className="py-1.5 text-slate-400">{new Date(p.recorded_at).toLocaleTimeString()}</td>
+                          <td className="py-1.5 text-slate-200">{p.http_status ?? 'ERR'}</td>
+                          <td className="py-1.5 text-slate-200">{p.app_latency_ms != null ? `${p.app_latency_ms} ms` : '—'}</td>
+                          <td className="py-1.5">
+                            <span className={(p.availability ?? 0) >= 100 ? 'text-emerald-400' : 'text-rose-400'}>
+                              {(p.availability ?? 0) >= 100 ? 'UP' : 'DOWN'}
+                            </span>
+                          </td>
+                          <td className="py-1.5 text-slate-300">
+                            {probeInfo.status || '—'} {probeInfo.detail ? `(${probeInfo.detail})` : ''}
+                          </td>
+                        </tr>
+                      )
+                    })}
                   </tbody>
                 </table>
               </div>
