@@ -161,20 +161,44 @@ export const api = {
     application_name?: string | null
     monitoring_method?: 'agentless' | 'agent' | 'both'
     node_type: string
+    service_url?: string | null
     health_url?: string | null
     render_service_id?: string | null
+    probe_interval_seconds?: number
     is_simulated: boolean
   }) =>
     request<{ node: NodeItem; api_key: string }>('/api/v1/nodes/register', {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  updateNode: (
+    nodeId: string,
+    payload: {
+      name?: string
+      hostname?: string
+      environment?: string
+      application_name?: string | null
+      monitoring_method?: 'agentless' | 'agent' | 'both'
+      service_url?: string | null
+      health_url?: string | null
+      render_service_id?: string | null
+      probe_interval_seconds?: number
+    },
+  ) =>
+    request<NodeItem>(`/api/v1/nodes/${nodeId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
+    }),
   probeNode: (nodeId: string) =>
     request<Record<string, unknown>>(`/api/v1/nodes/${nodeId}/probe`, { method: 'POST' }),
+  getNodeHealthChecks: (nodeId: string, limit = 50) =>
+    request<MetricItem[]>(`/api/v1/nodes/${nodeId}/health-checks?limit=${limit}`),
   getLatestMetrics: (nodeId?: string) =>
     request<MetricItem[]>(nodeId ? `/api/v1/metrics/latest?node_id=${nodeId}` : '/api/v1/metrics/latest'),
-  getMetricHistory: (nodeId: string, limit = 60) =>
-    request<MetricItem[]>(`/api/v1/metrics/history?node_id=${nodeId}&limit=${limit}`),
+  getMetricHistory: (nodeId: string, limit = 60, source?: 'probe' | 'agent' | string) =>
+    request<MetricItem[]>(
+      `/api/v1/metrics/history?node_id=${nodeId}&limit=${limit}${source ? `&source=${encodeURIComponent(source)}` : ''}`,
+    ),
 
   // Anomaly Detection
   analyzeAnomaly: (node_id: string, window_size = 10) =>

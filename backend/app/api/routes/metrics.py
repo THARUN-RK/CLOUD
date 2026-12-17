@@ -62,6 +62,7 @@ async def ingest_metric(
         recorded_at=payload.recorded_at or now,
     )
     node.last_seen_at = now
+    node.last_telemetry_at = now
     node.status = "online"
 
     db.add(metric)
@@ -113,16 +114,19 @@ def get_latest_metrics(
 def get_metric_history(
     node_id: uuid.UUID = Query(...),
     limit: int = Query(default=100, ge=1, le=2000),
+    source: str | None = Query(default=None, description="Filter by source: 'probe', 'agent' (non-probe), or exact source name"),
     _: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Metric]:
-    """Return chronological metric history for a node."""
+    """Return chronological metric history for a node (optionally filtered by source)."""
+    stmt = select(Metric).where(Metric.node_id == node_id)
+    if source == "agent":
+        stmt = stmt.where(Metric.source != "probe")
+    elif source:
+        stmt = stmt.where(Metric.source == source)
     rows = list(
         db.scalars(
-            select(Metric)
-            .where(Metric.node_id == node_id)
-            .order_by(desc(Metric.recorded_at))
-            .limit(limit)
+            stmt.order_by(desc(Metric.recorded_at)).limit(limit)
         ).all()
     )
     rows.reverse()

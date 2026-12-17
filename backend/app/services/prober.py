@@ -18,6 +18,8 @@ from app.core.config import get_settings
 from app.db.session import SessionLocal
 from app.models.metric import Metric
 from app.models.node import Node
+from app.services.anomaly_service import analyze_node_metrics
+from app.services.ws_manager import ws_manager
 
 logger = logging.getLogger("cloudsentry.prober")
 
@@ -147,6 +149,9 @@ async def probe_node(
         node.ssl_expiry_days = ssl_days
     if new_status == "HEALTHY":
         node.last_seen_at = now
+        node.last_success_probe_at = now
+    else:
+        node.last_failure_probe_at = now
 
     # Compute rolling uptime % from recent probe metrics
     recent_avails = list(
@@ -193,24 +198,30 @@ async def probe_node(
     db.commit()
     db.refresh(node)
 
-    return {
+    payload = {
         "node_id": str(node.id),
         "node_name": node.name,
         "cloud_provider": node.cloud_provider,
         "probe_status": new_status,
+        "app_state": node.app_state,
+        "telemetry_status": node.telemetry_status,
         "http_status": http_status,
         "latency_ms": latency_ms,
         "dns_ok": dns_ok,
         "ssl_expiry_days": ssl_days,
         "uptime_percent": node.uptime_percent,
         "consecutive_failures": node.consecutive_failures,
+        "last_success_probe_at": node.last_success_probe_at.isoformat() if node.last_success_probe_at else None,
+        "last_failure_probe_at": node.last_failure_probe_at.isoformat() if node.last_failure_probe_at else None,
         "detail": detail,
         "source": "probe",
     }
+    await ws_manager.broadcast({"event": "probe_updated", "data": payload})
+    return payload
 
 
 async def probe_all_render_services() -> None:
-    """Scheduled job: probe all nodes configured for agentless/external probing."""
+    """Scheduled job: probe all nodes configured for agentless/external probing and check stale telemetry."""
     db = SessionLocal()
     try:
         nodes = list(
@@ -226,7 +237,37 @@ async def probe_all_render_services() -> None:
                 try:
                     res = await probe_node(db, node, http_client=client, check_tls_dns=True)
                     logger.info("Probe result: %s", res)
+                    if res.get("probe_status") in {"DEGRADED", "UNREACHABLE"}:
+                        event, _, _, incident_id, incident_created = analyze_node_metrics(db, node)
+                        if event.is_anomaly:
+                            await ws_manager.broadcast(
+                                {
+                                    "event": "anomaly_detected",
+                                    "node_id": str(node.id),
+                                    "node_name": node.name,
+                                    "severity": event.severity,
+                                    "incident_created": incident_created,
+                                    "incident_id": str(incident_id) if incident_id else None,
+                                }
+                            )
                 except Exception:
                     logger.exception("Error probing node %s", node.name)
+
+        # Check for nodes whose internal telemetry agent stopped reporting
+        agent_nodes = list(
+            db.scalars(
+                select(Node).where(Node.last_telemetry_at.is_not(None))
+            ).all()
+        )
+        for node in agent_nodes:
+            if node.telemetry_status == "STALE":
+                await ws_manager.broadcast(
+                    {
+                        "event": "telemetry_stale",
+                        "node_id": str(node.id),
+                        "node_name": node.name,
+                        "last_telemetry_at": node.last_telemetry_at.isoformat() if node.last_telemetry_at else None,
+                    }
+                )
     finally:
         db.close()

@@ -164,6 +164,17 @@ def analyze_node_metrics(
         z_threshold=3.0,
     )
 
+    # Deterministic guardrail for severe single-metric spikes (high CPU, memory, latency, or errors)
+    snap = feature_rows[-1]
+    if not is_anomaly and (
+        snap["cpu_percent"] >= 85.0
+        or snap["memory_percent"] >= 90.0
+        or (snap["app_latency_ms"] is not None and snap["app_latency_ms"] >= 1000.0)
+        or (latest.source != "probe" and snap["error_rate"] >= 20.0)
+    ):
+        is_anomaly = True
+        severity = "high" if (snap["cpu_percent"] >= 90.0 or (snap["app_latency_ms"] or 0) >= 2000.0) else "medium"
+
     event = AnomalyEvent(
         node_id=node.id,
         metric_id=latest.id,
@@ -192,7 +203,7 @@ def analyze_node_metrics(
         existing_open = db.scalar(
             select(Incident).where(
                 Incident.node_id == node.id,
-                Incident.status == "open",
+                Incident.status.in_(["open", "acknowledged"]),
             )
         )
         if existing_open is None:

@@ -22,6 +22,7 @@ class NodeRegisterRequest(BaseModel):
     integration_id: uuid.UUID | None = None
     external_resource_id: str | None = Field(default=None, max_length=128)
     node_type: NodeType = "RENDER_SERVICE"
+    service_url: str | None = Field(default=None, max_length=512)
     health_url: str | None = Field(default=None, max_length=512)
     render_service_id: str | None = Field(default=None, max_length=128)
     probe_interval_seconds: int = Field(default=30, ge=5, le=3600)
@@ -30,6 +31,18 @@ class NodeRegisterRequest(BaseModel):
     cpu_cores: int | None = Field(default=None, ge=1)
     memory_total_mb: float | None = Field(default=None, gt=0)
     disk_total_gb: float | None = Field(default=None, gt=0)
+
+
+class NodeUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    hostname: str | None = Field(default=None, min_length=1, max_length=255)
+    environment: Literal["local", "aws", "render", "external", "production", "staging", "dev"] | None = None
+    application_name: str | None = Field(default=None, max_length=120)
+    monitoring_method: Literal["agentless", "agent", "both"] | None = None
+    service_url: str | None = Field(default=None, max_length=512)
+    health_url: str | None = Field(default=None, max_length=512)
+    render_service_id: str | None = Field(default=None, max_length=128)
+    probe_interval_seconds: int | None = Field(default=None, ge=5, le=3600)
 
 
 class NodeOut(BaseModel):
@@ -48,11 +61,17 @@ class NodeOut(BaseModel):
     integration_id: uuid.UUID | None
     external_resource_id: str | None
     node_type: str
+    service_url: str | None
     health_url: str | None
     render_service_id: str | None
     probe_interval_seconds: int
     probe_status: str
+    app_state: str
+    telemetry_status: str
     last_probe_at: datetime | None
+    last_success_probe_at: datetime | None
+    last_failure_probe_at: datetime | None
+    last_telemetry_at: datetime | None
     consecutive_failures: int
     ssl_expiry_days: float | None
     dns_resolved: bool | None

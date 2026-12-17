@@ -3,8 +3,8 @@
 from datetime import datetime, timezone
 import uuid
 
-from fastapi import APIRouter, Depends, Header, HTTPException, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
@@ -20,7 +20,9 @@ from app.schemas.monitoring import (
     NodeOut,
     NodeRegisterRequest,
     NodeRegisterResponse,
+    NodeUpdateRequest,
 )
+from app.services.anomaly_service import analyze_node_metrics
 from app.services.prober import probe_node
 from app.services.ws_manager import ws_manager
 
@@ -42,6 +44,10 @@ def register_node(
         )
 
     raw_key = generate_node_api_key()
+    derived_health_url = payload.health_url
+    if not derived_health_url and payload.service_url:
+        derived_health_url = f"{payload.service_url.rstrip('/')}/health"
+
     node = Node(
         name=payload.name,
         hostname=payload.hostname,
@@ -55,10 +61,11 @@ def register_node(
         integration_id=payload.integration_id,
         external_resource_id=payload.external_resource_id,
         node_type=payload.node_type,
-        health_url=payload.health_url,
+        service_url=payload.service_url,
+        health_url=derived_health_url,
         render_service_id=payload.render_service_id,
         probe_interval_seconds=payload.probe_interval_seconds,
-        probe_status="HEALTHY",
+        probe_status="UNKNOWN",
         is_simulated=payload.is_simulated,
         api_key_hash=hash_node_api_key(raw_key),
         status="online",
@@ -93,6 +100,54 @@ def get_node(
     if node is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
     return node
+
+
+@router.patch("/{node_id}", response_model=NodeOut)
+def update_node(
+    node_id: uuid.UUID,
+    payload: NodeUpdateRequest,
+    _: User = Depends(require_roles("admin", "operator")),
+    db: Session = Depends(get_db),
+) -> Node:
+    """Update monitoring configuration for a registered node."""
+    node = db.get(Node, node_id)
+    if node is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+
+    updates = payload.model_dump(exclude_unset=True)
+    if "name" in updates and updates["name"] != node.name:
+        dup = db.scalar(select(Node).where(Node.name == updates["name"]))
+        if dup is not None:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Node '{updates['name']}' already exists")
+    for field, value in updates.items():
+        setattr(node, field, value)
+
+    db.commit()
+    db.refresh(node)
+    return node
+
+
+@router.get("/{node_id}/health-checks", response_model=list[MetricOut])
+def get_node_health_checks(
+    node_id: uuid.UUID,
+    limit: int = Query(default=50, ge=1, le=500),
+    _: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> list[Metric]:
+    """Return chronological external health-check history for a node."""
+    node = db.get(Node, node_id)
+    if node is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    rows = list(
+        db.scalars(
+            select(Metric)
+            .where(Metric.node_id == node_id, Metric.source == "probe")
+            .order_by(desc(Metric.recorded_at))
+            .limit(limit)
+        ).all()
+    )
+    rows.reverse()
+    return rows
 
 
 @router.post("/{node_id}/metrics", response_model=MetricOut, status_code=status.HTTP_201_CREATED)
@@ -143,6 +198,7 @@ async def ingest_node_metrics(
         recorded_at=payload.recorded_at or now,
     )
     node.last_seen_at = now
+    node.last_telemetry_at = now
     node.status = "online"
     db.add(metric)
     db.commit()
@@ -156,6 +212,23 @@ async def ingest_node_metrics(
             "data": metric_out.model_dump(mode="json"),
         }
     )
+
+    try:
+        event, _, _, incident_id, incident_created = analyze_node_metrics(db, node)
+        if event.is_anomaly:
+            await ws_manager.broadcast(
+                {
+                    "event": "anomaly_detected",
+                    "node_id": str(node.id),
+                    "node_name": node.name,
+                    "severity": event.severity,
+                    "incident_created": incident_created,
+                    "incident_id": str(incident_id) if incident_id else None,
+                }
+            )
+    except Exception:
+        pass
+
     return metric
 
 

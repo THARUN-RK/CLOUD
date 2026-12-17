@@ -23,11 +23,17 @@ export interface NodeItem {
   integration_id: string | null
   external_resource_id: string | null
   node_type: string
+  service_url: string | null
   health_url: string | null
   render_service_id: string | null
   probe_interval_seconds: number
   probe_status: string
+  app_state: 'ONLINE' | 'OFFLINE' | 'SLEEPING / COLD START' | 'DEGRADED' | 'UNKNOWN' | string
+  telemetry_status: 'ACTIVE' | 'STALE' | 'NOT_INSTALLED' | string
   last_probe_at: string | null
+  last_success_probe_at: string | null
+  last_failure_probe_at: string | null
+  last_telemetry_at: string | null
   consecutive_failures: number
   ssl_expiry_days: number | null
   dns_resolved: boolean | null

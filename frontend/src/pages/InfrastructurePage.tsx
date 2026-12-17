@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { Activity, Cloud, Plus, Server } from 'lucide-react'
+import { Activity, Cloud, Edit3, Plus, Server } from 'lucide-react'
 import { api } from '../lib/api'
 import { useAuth } from '../context/AuthContext'
 import type { HybridSummary, NodeItem } from '../types/api'
@@ -28,10 +28,15 @@ export function InfrastructurePage() {
   const [monitoringMethod, setMonitoringMethod] = useState<'both' | 'agentless' | 'agent'>('both')
   const [env, setEnv] = useState('render')
   const [nodeType, setNodeType] = useState('RENDER_SERVICE')
+  const [serviceUrl, setServiceUrl] = useState('')
   const [healthUrl, setHealthUrl] = useState('')
   const [renderServiceId, setRenderServiceId] = useState('')
   const [isSim, setIsSim] = useState(false)
   const [issuedKey, setIssuedKey] = useState<string | null>(null)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editHealthUrl, setEditHealthUrl] = useState('')
+  const [editServiceUrl, setEditServiceUrl] = useState('')
+  const [editRenderId, setEditRenderId] = useState('')
 
   const load = () => {
     setLoading(true)
@@ -59,17 +64,34 @@ export function InfrastructurePage() {
         platform,
         monitoring_method: monitoringMethod,
         node_type: nodeType,
+        service_url: serviceUrl || null,
         health_url: healthUrl || null,
         render_service_id: renderServiceId || null,
         is_simulated: isSim,
       })
       setIssuedKey(res.api_key)
       setName('')
+      setServiceUrl('')
       setHealthUrl('')
       setRenderServiceId('')
       load()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed')
+    }
+  }
+
+  const handleSaveEdit = async (nodeId: string) => {
+    setError(null)
+    try {
+      await api.updateNode(nodeId, {
+        service_url: editServiceUrl || null,
+        health_url: editHealthUrl || null,
+        render_service_id: editRenderId || null,
+      })
+      setEditingId(null)
+      load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Update failed')
     }
   }
 
@@ -172,6 +194,13 @@ export function InfrastructurePage() {
             </select>
             <input
               type="url"
+              placeholder="Service URL (https://my-app.onrender.com)"
+              value={serviceUrl}
+              onChange={(e) => setServiceUrl(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+            />
+            <input
+              type="url"
               placeholder="Health URL (https://.../health)"
               value={healthUrl}
               onChange={(e) => setHealthUrl(e.target.value)}
@@ -220,31 +249,83 @@ export function InfrastructurePage() {
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
                   <NodeTypeBadge nodeType={n.node_type} />
-                  <ProbeStatusBadge probeStatus={n.probe_status} />
+                  <ProbeStatusBadge probeStatus={n.app_state || n.probe_status} />
                   <SourceBadge simulated={n.is_simulated} />
                   <StatusBadge status={n.status} />
                 </div>
               </div>
-              {n.health_url && <p className="mt-2 text-xs text-slate-400">Health URL: {n.health_url}</p>}
+              {n.service_url && <p className="mt-2 text-xs text-slate-400">Service URL: {n.service_url}</p>}
+              {n.health_url && <p className="mt-1 text-xs text-slate-400">Health URL: {n.health_url}</p>}
               <p className="mt-1 text-xs text-slate-400">
-                Mode: {n.monitoring_method} · DNS: {n.dns_resolved == null ? '—' : n.dns_resolved ? 'OK' : 'FAIL'} · SSL Expiry:{' '}
-                {n.ssl_expiry_days != null ? `${n.ssl_expiry_days}d` : '—'} · Uptime: {n.uptime_percent != null ? `${n.uptime_percent}%` : '—'}
+                External: {n.app_state || n.probe_status} · Uptime: {n.uptime_percent != null ? `${n.uptime_percent}%` : '—'} ·{' '}
+                Last OK: {n.last_success_probe_at ? new Date(n.last_success_probe_at).toLocaleTimeString() : 'Never'} ·{' '}
+                Last Fail: {n.last_failure_probe_at ? new Date(n.last_failure_probe_at).toLocaleTimeString() : 'None'}
               </p>
-              {n.environment === 'aws' && (
-                <p className="mt-2 text-xs font-medium text-amber-300">AWS EC2 Verification: NOT VERIFIED</p>
+              <p className="mt-1 text-xs">
+                <span className="text-slate-400">Internal Agent: </span>
+                <span className={n.telemetry_status === 'ACTIVE' ? 'text-emerald-400' : n.telemetry_status === 'STALE' ? 'text-amber-400' : 'text-slate-500 italic'}>
+                  {n.telemetry_status === 'NOT_INSTALLED' ? 'Agent Not Installed' : n.telemetry_status}
+                </span>
+                {n.last_telemetry_at && (
+                  <span className="text-slate-500"> · Last telemetry: {new Date(n.last_telemetry_at).toLocaleTimeString()}</span>
+                )}
+              </p>
+              {editingId === n.id && (
+                <div className="mt-3 space-y-2 rounded-lg border border-slate-700 bg-slate-900/70 p-3">
+                  <input
+                    type="url"
+                    placeholder="Service URL"
+                    value={editServiceUrl}
+                    onChange={(e) => setEditServiceUrl(e.target.value)}
+                    className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <input
+                    type="url"
+                    placeholder="Health URL"
+                    value={editHealthUrl}
+                    onChange={(e) => setEditHealthUrl(e.target.value)}
+                    className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Render Service ID"
+                    value={editRenderId}
+                    onChange={(e) => setEditRenderId(e.target.value)}
+                    className="w-full rounded border border-slate-700 bg-slate-950 px-2.5 py-1.5 text-xs text-white"
+                  />
+                  <div className="flex gap-2">
+                    <button onClick={() => handleSaveEdit(n.id)} className="rounded bg-sky-600 px-3 py-1 text-xs text-white">Save</button>
+                    <button onClick={() => setEditingId(null)} className="rounded bg-slate-700 px-3 py-1 text-xs text-slate-200">Cancel</button>
+                  </div>
+                </div>
               )}
-              <div className="mt-3 flex items-center justify-between">
+              <div className="mt-3 flex items-center justify-between gap-2">
                 <p className="text-xs text-slate-500">
                   Last seen: {n.last_seen_at ? new Date(n.last_seen_at).toLocaleString() : 'Never'}
                 </p>
-                {canOperate && n.health_url && (
-                  <button
-                    onClick={() => handleProbe(n.id)}
-                    className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-xs text-sky-300 hover:bg-slate-700"
-                  >
-                    <Activity className="h-3 w-3" /> Probe Now
-                  </button>
-                )}
+                <div className="flex items-center gap-2">
+                  {canOperate && (
+                    <button
+                      onClick={() => {
+                        setEditingId(n.id)
+                        setEditServiceUrl(n.service_url || '')
+                        setEditHealthUrl(n.health_url || '')
+                        setEditRenderId(n.render_service_id || '')
+                      }}
+                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-700"
+                    >
+                      <Edit3 className="h-3 w-3" /> Edit
+                    </button>
+                  )}
+                  {canOperate && n.health_url && (
+                    <button
+                      onClick={() => handleProbe(n.id)}
+                      className="inline-flex items-center gap-1 rounded bg-slate-800 px-2.5 py-1 text-xs text-sky-300 hover:bg-slate-700"
+                    >
+                      <Activity className="h-3 w-3" /> Probe Now
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
           ))}

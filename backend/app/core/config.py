@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     PROBE_INTERVAL_SECONDS: int = 30
     PROBE_TIMEOUT_SECONDS: float = 5.0
     COLD_START_RECOVERY_WINDOW_SECONDS: int = 90
+    TELEMETRY_STALE_SECONDS: int = 90
     RENDER_API_KEY: str = ""
 
     model_config = SettingsConfigDict(
