@@ -112,7 +112,7 @@ export function OverviewPage() {
             <Wrench className="h-4 w-4 text-sky-400" /> Latest Node Telemetry
           </h2>
           {latest.length === 0 ? (
-            <EmptyState title="No telemetry ingested yet" subtitle="Run agent/agent.py to stream real host & service metrics." />
+            <EmptyState title="No telemetry ingested yet" subtitle="Register a node in Infrastructure or deploy sample services to stream metrics." />
           ) : (
             <div className="space-y-3">
               {latest.map((m) => {
