@@ -27,14 +27,14 @@ export function LiveMonitoringPage() {
   const loadNodeDetails = useCallback((nodeId: string) => {
     if (!nodeId) return
     Promise.all([
-      api.getMetricHistory(nodeId, 40, 'agent'),
-      api.getNodeHealthChecks(nodeId, 30),
+      api.getMetricHistory(nodeId, 80),
+      api.getNodeHealthChecks(nodeId, 30).catch(() => null),
       api.getIncidents(),
       api.getNodes(),
     ])
-      .then(([agentRows, probeRows, allIncidents, allNodes]) => {
-        setAgentMetrics(agentRows)
-        setProbeHistory(probeRows)
+      .then(([allMetrics, probeRows, allIncidents, allNodes]) => {
+        setAgentMetrics(allMetrics.filter((m) => m.source !== 'probe'))
+        setProbeHistory(probeRows ?? allMetrics.filter((m) => m.source === 'probe'))
         setIncidents(allIncidents.filter((i) => i.node_id === nodeId))
         setNodes(allNodes)
       })

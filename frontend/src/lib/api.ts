@@ -57,7 +57,25 @@ function notifyWaking(waking: boolean) {
   wakingListeners.forEach((fn) => fn(waking))
 }
 
-async function request<T>(path: string, options: RequestInit = {}, retries = 2): Promise<T> {
+async function tryRefreshTokens(): Promise<boolean> {
+  const refresh = localStorage.getItem(REFRESH_KEY)
+  if (!refresh) return false
+  try {
+    const resp = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh_token: refresh }),
+    })
+    if (!resp.ok) return false
+    const data = (await resp.json()) as { access_token: string; refresh_token: string }
+    setTokens(data.access_token, data.refresh_token)
+    return true
+  } catch {
+    return false
+  }
+}
+
+async function request<T>(path: string, options: RequestInit = {}, retries = 2, allowRefresh = true): Promise<T> {
   const token = getAccessToken()
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
@@ -86,6 +104,15 @@ async function request<T>(path: string, options: RequestInit = {}, retries = 2):
         throw new Error('Backend waking up (Render cold start), please retry shortly.')
       }
       notifyWaking(false)
+      if (resp.status === 401 && allowRefresh && !path.startsWith('/api/v1/auth/')) {
+        const refreshed = await tryRefreshTokens()
+        if (refreshed) {
+          return request<T>(path, options, retries, false)
+        }
+        clearTokens()
+        window.location.reload()
+        throw new Error('Session expired. Please sign in again.')
+      }
       if (!resp.ok) {
         let detail = `HTTP ${resp.status}`
         try {
