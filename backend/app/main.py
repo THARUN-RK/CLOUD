@@ -26,6 +26,8 @@ async def lifespan(_: FastAPI):
             seconds=settings.PROBE_INTERVAL_SECONDS,
             id="render_service_prober",
             replace_existing=True,
+            max_instances=1,
+            coalesce=True,
         )
         scheduler.start()
     try:

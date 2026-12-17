@@ -17,9 +17,10 @@ from app.core.config import get_settings
 
 
 def _get_fernet() -> Fernet:
-    """Derive a 32-byte URL-safe Fernet key from JWT_SECRET_KEY."""
+    """Derive a 32-byte URL-safe Fernet key from CREDENTIALS_ENCRYPTION_KEY (or JWT_SECRET_KEY fallback)."""
     settings = get_settings()
-    digest = hashlib.sha256(settings.JWT_SECRET_KEY.encode("utf-8")).digest()
+    secret = settings.CREDENTIALS_ENCRYPTION_KEY.strip() or settings.JWT_SECRET_KEY
+    digest = hashlib.sha256(secret.encode("utf-8")).digest()
     return Fernet(base64.urlsafe_b64encode(digest))
 
 

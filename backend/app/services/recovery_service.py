@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+import json
 import time
 import uuid
 
@@ -200,38 +201,92 @@ def execute_recovery(
 
     node = db.get(Node, recovery.node_id)
     health_url = allow_entry.health_url or (node.health_url if node else None)
+    provider_name = (recovery.provider or (node.cloud_provider if node else "render")).lower()
 
-    render_provider = provider or RenderApiProvider()
     start = time.perf_counter()
-    try:
-        render_provider.restart_service(recovery.target_container)
-        healthy, msg = render_provider.verify_service_healthy(
-            health_url=health_url,
-            timeout_seconds=15.0,
-            poll_interval_seconds=0.5,
+    if provider is not None or provider_name == "render":
+        api_key_override: str | None = None
+        if provider is None and not settings.RENDER_API_KEY and node and node.integration_id:
+            integration = db.get(CloudIntegration, node.integration_id)
+            if integration is not None:
+                creds = json.loads(decrypt_credentials(integration.encrypted_credentials))
+                api_key_override = str(creds.get("api_token") or "") or None
+        render_provider = provider or (
+            RenderApiProvider(api_key=api_key_override) if api_key_override is not None else RenderApiProvider()
         )
-        duration_ms = int((time.perf_counter() - start) * 1000)
-        recovery.duration_ms = duration_ms
-        if healthy:
-            recovery.status = "verified"
-            recovery.result_message = msg
+        try:
+            render_provider.restart_service(recovery.target_container)
+            healthy, msg = render_provider.verify_service_healthy(
+                health_url=health_url,
+                timeout_seconds=15.0,
+                poll_interval_seconds=0.5,
+            )
+            duration_ms = int((time.perf_counter() - start) * 1000)
+            recovery.duration_ms = duration_ms
+            if healthy:
+                recovery.status = "verified"
+                recovery.result_message = msg
+                _record_recovery_audit(
+                    db, user, "RECOVERY_VERIFIED", recovery, details={"duration_ms": duration_ms, "message": msg}
+                )
+            else:
+                recovery.status = "failed"
+                recovery.result_message = msg
+                _record_recovery_audit(
+                    db, user, "RECOVERY_FAILED", recovery, status_code=500, details={"duration_ms": duration_ms, "message": msg}
+                )
+        except RenderProviderError as exc:
+            duration_ms = int((time.perf_counter() - start) * 1000)
+            recovery.duration_ms = duration_ms
+            recovery.status = "failed"
+            recovery.result_message = str(exc)
             _record_recovery_audit(
-                db, user, "RECOVERY_VERIFIED", recovery, details={"duration_ms": duration_ms, "message": msg}
+                db, user, "RECOVERY_FAILED", recovery, status_code=500, details={"duration_ms": duration_ms, "error": str(exc)}
+            )
+    else:
+        adapter = get_adapter(provider_name)
+        integration = db.get(CloudIntegration, node.integration_id) if (node and node.integration_id) else None
+        if adapter is None or not adapter.capabilities.supports_restart:
+            duration_ms = int((time.perf_counter() - start) * 1000)
+            recovery.duration_ms = duration_ms
+            recovery.status = "failed"
+            recovery.result_message = f"Provider '{provider_name}' does not support automated restarts"
+            _record_recovery_audit(
+                db, user, "RECOVERY_FAILED", recovery, status_code=400, details={"duration_ms": duration_ms, "error": recovery.result_message}
+            )
+        elif integration is None:
+            duration_ms = int((time.perf_counter() - start) * 1000)
+            recovery.duration_ms = duration_ms
+            recovery.status = "failed"
+            recovery.result_message = f"No CloudIntegration linked to node for provider '{provider_name}'"
+            _record_recovery_audit(
+                db, user, "RECOVERY_FAILED", recovery, status_code=400, details={"duration_ms": duration_ms, "error": recovery.result_message}
             )
         else:
-            recovery.status = "failed"
-            recovery.result_message = msg
-            _record_recovery_audit(
-                db, user, "RECOVERY_FAILED", recovery, status_code=500, details={"duration_ms": duration_ms, "message": msg}
-            )
-    except RenderProviderError as exc:
-        duration_ms = int((time.perf_counter() - start) * 1000)
-        recovery.duration_ms = duration_ms
-        recovery.status = "failed"
-        recovery.result_message = str(exc)
-        _record_recovery_audit(
-            db, user, "RECOVERY_FAILED", recovery, status_code=500, details={"duration_ms": duration_ms, "error": str(exc)}
-        )
+            creds = json.loads(decrypt_credentials(integration.encrypted_credentials))
+            res = adapter.restart_resource(creds, recovery.target_container, health_url=health_url)
+            duration_ms = int((time.perf_counter() - start) * 1000)
+            recovery.duration_ms = duration_ms
+            recovery.result_message = res.message
+            if res.success:
+                recovery.status = "verified"
+                _record_recovery_audit(
+                    db,
+                    user,
+                    "RECOVERY_VERIFIED",
+                    recovery,
+                    details={"provider": provider_name, "duration_ms": duration_ms, "message": res.message},
+                )
+            else:
+                recovery.status = "failed"
+                _record_recovery_audit(
+                    db,
+                    user,
+                    "RECOVERY_FAILED",
+                    recovery,
+                    status_code=500,
+                    details={"provider": provider_name, "duration_ms": duration_ms, "message": res.message},
+                )
 
     db.commit()
     db.refresh(recovery)

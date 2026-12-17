@@ -8,7 +8,7 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
-from app.core.security import generate_node_api_key, hash_node_api_key
+from app.core.security import generate_node_api_key, hash_node_api_key, verify_node_api_key
 from app.db.session import get_db
 from app.models.failure_injection import FailureInjection
 from app.models.metric import Metric
@@ -150,6 +150,16 @@ def get_node_health_checks(
     return rows
 
 
+def _authenticate_node(db: Session, node_id: uuid.UUID, x_node_key: str | None) -> Node:
+    """Authenticate a node using constant-time verification of X-Node-Key."""
+    if not x_node_key:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-Node-Key header")
+    node = db.get(Node, node_id)
+    if node is None or not verify_node_api_key(x_node_key, node.api_key_hash):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid node ID or API key")
+    return node
+
+
 @router.post("/{node_id}/metrics", response_model=MetricOut, status_code=status.HTTP_201_CREATED)
 async def ingest_node_metrics(
     node_id: uuid.UUID,
@@ -158,13 +168,7 @@ async def ingest_node_metrics(
     db: Session = Depends(get_db),
 ) -> Metric:
     """Ingest container-level telemetry for a specific node using its per-node X-Node-Key."""
-    if not x_node_key:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-Node-Key header")
-
-    key_hash = hash_node_api_key(x_node_key)
-    node = db.get(Node, node_id)
-    if node is None or node.api_key_hash != key_hash:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid node ID or API key")
+    node = _authenticate_node(db, node_id, x_node_key)
 
     now = datetime.now(timezone.utc)
     metric = Metric(
@@ -253,11 +257,7 @@ async def ingest_otel_metrics(
     db: Session = Depends(get_db),
 ) -> Metric:
     """Ingest OpenTelemetry OTLP/HTTP JSON metrics mapped to CloudSentry telemetry model."""
-    if not x_node_key:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-Node-Key header")
-    node = db.get(Node, node_id)
-    if node is None or node.api_key_hash != hash_node_api_key(x_node_key):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid node ID or API key")
+    node = _authenticate_node(db, node_id, x_node_key)
 
     extracted: dict[str, float] = {}
     for rm in payload.get("resourceMetrics", []):
@@ -290,6 +290,7 @@ async def ingest_otel_metrics(
         recorded_at=now,
     )
     node.last_seen_at = now
+    node.last_telemetry_at = now
     node.status = "online"
     db.add(metric)
     db.commit()
@@ -305,11 +306,7 @@ def log_node_chaos_ground_truth(
     db: Session = Depends(get_db),
 ) -> dict:
     """Record chaos injection start/end timestamps from an authenticated node."""
-    if not x_node_key:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-Node-Key header")
-    node = db.get(Node, node_id)
-    if node is None or node.api_key_hash != hash_node_api_key(x_node_key):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid node ID or API key")
+    node = _authenticate_node(db, node_id, x_node_key)
 
     started_at = datetime.fromisoformat(payload["started_at"]) if payload.get("started_at") else datetime.now(timezone.utc)
     ended_at = datetime.fromisoformat(payload["ended_at"]) if payload.get("ended_at") else None
