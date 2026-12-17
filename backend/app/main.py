@@ -68,6 +68,18 @@ app.include_router(optimization.router, prefix="/api/v1")
 app.include_router(integrations.router, prefix="/api/v1")
 
 
+@app.get("/", tags=["health"])
+def root() -> dict[str, str]:
+    """Root API status and links."""
+    return {
+        "app": settings.APP_NAME,
+        "status": "ok",
+        "health": "/health",
+        "docs": "/docs",
+        "dashboard": "https://tharun-rk.github.io/CLOUD/",
+    }
+
+
 @app.get("/health", tags=["health"])
 def health_check() -> dict[str, str]:
     """Liveness health check."""
