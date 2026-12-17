@@ -1,5 +1,6 @@
 """Password hashing and JWT token utilities."""
 
+import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
@@ -8,10 +9,31 @@ from typing import Any
 import uuid
 
 import bcrypt
+from cryptography.fernet import Fernet, InvalidToken
 import jwt
 from jwt import InvalidTokenError
 
 from app.core.config import get_settings
+
+
+def _get_fernet() -> Fernet:
+    """Derive a 32-byte URL-safe Fernet key from JWT_SECRET_KEY."""
+    settings = get_settings()
+    digest = hashlib.sha256(settings.JWT_SECRET_KEY.encode("utf-8")).digest()
+    return Fernet(base64.urlsafe_b64encode(digest))
+
+
+def encrypt_credentials(plaintext_json: str) -> str:
+    """Encrypt cloud provider credentials at rest using Fernet (AES + HMAC)."""
+    return _get_fernet().encrypt(plaintext_json.encode("utf-8")).decode("utf-8")
+
+
+def decrypt_credentials(ciphertext: str) -> str:
+    """Decrypt stored cloud provider credentials."""
+    try:
+        return _get_fernet().decrypt(ciphertext.encode("utf-8")).decode("utf-8")
+    except InvalidToken as exc:
+        raise ValueError("Unable to decrypt stored credentials") from exc
 
 
 def generate_node_api_key() -> str:

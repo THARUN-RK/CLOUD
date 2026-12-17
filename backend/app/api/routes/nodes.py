@@ -47,9 +47,17 @@ def register_node(
         hostname=payload.hostname,
         ip_address=payload.ip_address,
         environment=payload.environment,
+        cloud_provider=payload.cloud_provider.lower(),
+        platform=payload.platform,
+        application_name=payload.application_name,
+        region=payload.region,
+        monitoring_method=payload.monitoring_method,
+        integration_id=payload.integration_id,
+        external_resource_id=payload.external_resource_id,
         node_type=payload.node_type,
         health_url=payload.health_url,
         render_service_id=payload.render_service_id,
+        probe_interval_seconds=payload.probe_interval_seconds,
         probe_status="HEALTHY",
         is_simulated=payload.is_simulated,
         api_key_hash=hash_node_api_key(raw_key),
@@ -114,6 +122,20 @@ async def ingest_node_metrics(
         uptime_seconds=payload.uptime_seconds,
         app_latency_ms=payload.app_latency_ms,
         error_rate=payload.error_rate,
+        request_count=payload.request_count,
+        http_status=payload.http_status,
+        ssl_expiry_days=payload.ssl_expiry_days,
+        dns_ok=payload.dns_ok,
+        availability=payload.availability if payload.availability is not None else 100.0,
+        metric_availability=payload.metric_availability
+        or {
+            "cpu": True,
+            "memory": True,
+            "disk": payload.disk_percent > 0,
+            "network": (payload.net_rx_bytes + payload.net_tx_bytes) > 0,
+            "latency": payload.app_latency_ms is not None,
+            "error_rate": True,
+        },
         source=payload.source or "container_agent",
         container_restarts=payload.container_restarts,
         container_health=payload.container_health,
@@ -143,11 +165,63 @@ async def trigger_node_probe(
     _: User = Depends(require_roles("admin", "operator")),
     db: Session = Depends(get_db),
 ) -> dict:
-    """Trigger an immediate external /health probe for a node."""
+    """Trigger an immediate external /health probe for a node (with DNS & SSL checks)."""
     node = db.get(Node, node_id)
     if node is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
-    return await probe_node(db, node)
+    return await probe_node(db, node, check_tls_dns=True)
+
+
+@router.post("/{node_id}/otel", response_model=MetricOut, status_code=status.HTTP_201_CREATED)
+async def ingest_otel_metrics(
+    node_id: uuid.UUID,
+    payload: dict,
+    x_node_key: str | None = Header(default=None, alias="X-Node-Key"),
+    db: Session = Depends(get_db),
+) -> Metric:
+    """Ingest OpenTelemetry OTLP/HTTP JSON metrics mapped to CloudSentry telemetry model."""
+    if not x_node_key:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Missing X-Node-Key header")
+    node = db.get(Node, node_id)
+    if node is None or node.api_key_hash != hash_node_api_key(x_node_key):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid node ID or API key")
+
+    extracted: dict[str, float] = {}
+    for rm in payload.get("resourceMetrics", []):
+        for sm in rm.get("scopeMetrics", []):
+            for m in sm.get("metrics", []):
+                name = str(m.get("name", "")).lower()
+                pts = m.get("gauge", {}).get("dataPoints") or m.get("sum", {}).get("dataPoints") or []
+                if pts:
+                    val = float(pts[-1].get("asDouble") or pts[-1].get("asInt") or 0.0)
+                    extracted[name] = val
+
+    now = datetime.now(timezone.utc)
+    metric = Metric(
+        node_id=node.id,
+        cpu_percent=min(100.0, max(0.0, extracted.get("system.cpu.utilization", 0.0))),
+        memory_percent=min(100.0, max(0.0, extracted.get("system.memory.utilization", 0.0))),
+        disk_percent=min(100.0, max(0.0, extracted.get("system.filesystem.utilization", 0.0))),
+        app_latency_ms=extracted.get("http.server.duration"),
+        error_rate=extracted.get("http.server.error_rate", 0.0),
+        request_count=int(extracted.get("http.server.request.count", 0)),
+        availability=100.0,
+        metric_availability={
+            "cpu": "system.cpu.utilization" in extracted,
+            "memory": "system.memory.utilization" in extracted,
+            "disk": "system.filesystem.utilization" in extracted,
+            "latency": "http.server.duration" in extracted,
+        },
+        source="opentelemetry",
+        is_simulated=node.is_simulated,
+        recorded_at=now,
+    )
+    node.last_seen_at = now
+    node.status = "online"
+    db.add(metric)
+    db.commit()
+    db.refresh(metric)
+    return metric
 
 
 @router.post("/{node_id}/chaos-log", status_code=status.HTTP_201_CREATED)

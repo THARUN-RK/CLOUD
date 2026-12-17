@@ -3,6 +3,7 @@ import {
   Activity,
   AlertOctagon,
   BrainCircuit,
+  CloudCog,
   Coins,
   FileBarChart2,
   LayoutDashboard,
@@ -19,6 +20,7 @@ import { pingBackendHealth, subscribeBackendWaking } from './lib/api'
 import { LoginPage } from './pages/LoginPage'
 import { OverviewPage } from './pages/OverviewPage'
 import { InfrastructurePage } from './pages/InfrastructurePage'
+import { CloudIntegrationsPage } from './pages/CloudIntegrationsPage'
 import { LiveMonitoringPage } from './pages/LiveMonitoringPage'
 import { AnomalyPage } from './pages/AnomalyPage'
 import { RootCausePage } from './pages/RootCausePage'
@@ -32,6 +34,7 @@ import { LoadingCard } from './components/Badges'
 type PageKey =
   | 'overview'
   | 'infrastructure'
+  | 'integrations'
   | 'live'
   | 'anomaly'
   | 'rca'
@@ -44,6 +47,7 @@ type PageKey =
 const NAV_ITEMS: { key: PageKey; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
   { key: 'overview', label: 'Overview', icon: LayoutDashboard },
   { key: 'infrastructure', label: 'Infrastructure', icon: Server },
+  { key: 'integrations', label: 'Cloud Integrations', icon: CloudCog },
   { key: 'live', label: 'Live Monitoring', icon: Activity },
   { key: 'anomaly', label: 'AI Anomaly Detection', icon: BrainCircuit },
   { key: 'rca', label: 'Root Cause', icon: SearchCheck },
@@ -120,6 +124,8 @@ function Shell() {
         return <OverviewPage />
       case 'infrastructure':
         return <InfrastructurePage />
+      case 'integrations':
+        return <CloudIntegrationsPage />
       case 'live':
         return <LiveMonitoringPage />
       case 'anomaly':

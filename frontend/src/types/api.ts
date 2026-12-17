@@ -14,13 +14,24 @@ export interface NodeItem {
   name: string
   hostname: string
   ip_address: string | null
-  environment: 'local' | 'aws' | 'render' | 'external'
-  node_type: 'RENDER_API' | 'RENDER_SERVICE' | 'EXTERNAL_CLOUD' | 'AWS'
+  environment: string
+  cloud_provider: string
+  platform: string
+  application_name: string | null
+  region: string | null
+  monitoring_method: string
+  integration_id: string | null
+  external_resource_id: string | null
+  node_type: string
   health_url: string | null
   render_service_id: string | null
+  probe_interval_seconds: number
   probe_status: string
   last_probe_at: string | null
   consecutive_failures: number
+  ssl_expiry_days: number | null
+  dns_resolved: boolean | null
+  uptime_percent: number | null
   is_simulated: boolean
   status: string
   os_info: string | null
@@ -29,6 +40,30 @@ export interface NodeItem {
   disk_total_gb: number | null
   last_seen_at: string | null
   created_at: string
+}
+
+export interface ProviderCapabilities {
+  provider: string
+  display_name: string
+  category: string
+  supports_discovery: boolean
+  supports_metrics: boolean
+  supports_restart: boolean
+  auth_methods: string[]
+  least_privilege_permissions: string[]
+}
+
+export interface CloudIntegration {
+  id: string
+  name: string
+  provider: string
+  auth_method: string
+  status: 'CONNECTED' | 'NOT_CONNECTED' | 'NOT_TESTED' | 'ERROR'
+  permissions_summary: Record<string, unknown> | null
+  last_checked_at: string | null
+  last_error: string | null
+  created_at: string
+  updated_at: string
 }
 
 export interface AllowlistItem {
@@ -51,6 +86,12 @@ export interface MetricItem {
   uptime_seconds: number
   app_latency_ms: number | null
   error_rate: number
+  request_count?: number
+  http_status?: number | null
+  ssl_expiry_days?: number | null
+  dns_ok?: boolean | null
+  availability?: number | null
+  metric_availability?: Record<string, boolean> | null
   source: string
   container_restarts: number
   container_health: Record<string, unknown> | null

@@ -6,6 +6,7 @@ from app.models.anomaly import AnomalyEvent
 from app.models.audit import AuditLog
 from app.models.failure_injection import FailureInjection
 from app.models.incident import Incident, IncidentTimeline
+from app.models.integration import CloudIntegration
 from app.models.metric import Metric
 from app.models.ml_model import MLModelArtifact
 from app.models.node import Node
@@ -27,4 +28,5 @@ __all__ = [
     "FailureInjection",
     "MLModelArtifact",
     "RenderServiceAllowlist",
+    "CloudIntegration",
 ]

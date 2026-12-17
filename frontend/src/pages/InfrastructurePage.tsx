@@ -23,8 +23,11 @@ export function InfrastructurePage() {
 
   const [name, setName] = useState('')
   const [hostname, setHostname] = useState('orders.onrender.com')
-  const [env, setEnv] = useState<'render' | 'external' | 'local'>('render')
-  const [nodeType, setNodeType] = useState<'RENDER_SERVICE' | 'RENDER_API' | 'EXTERNAL_CLOUD'>('RENDER_SERVICE')
+  const [cloudProvider, setCloudProvider] = useState('render')
+  const [platform, setPlatform] = useState('web_service')
+  const [monitoringMethod, setMonitoringMethod] = useState<'both' | 'agentless' | 'agent'>('both')
+  const [env, setEnv] = useState('render')
+  const [nodeType, setNodeType] = useState('RENDER_SERVICE')
   const [healthUrl, setHealthUrl] = useState('')
   const [renderServiceId, setRenderServiceId] = useState('')
   const [isSim, setIsSim] = useState(false)
@@ -52,6 +55,9 @@ export function InfrastructurePage() {
         name,
         hostname,
         environment: env,
+        cloud_provider: cloudProvider,
+        platform,
+        monitoring_method: monitoringMethod,
         node_type: nodeType,
         health_url: healthUrl || null,
         render_service_id: renderServiceId || null,
@@ -119,17 +125,50 @@ export function InfrastructurePage() {
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
             />
             <select
-              value={nodeType}
+              value={cloudProvider}
               onChange={(e) => {
-                const nt = e.target.value as 'RENDER_SERVICE' | 'RENDER_API' | 'EXTERNAL_CLOUD'
-                setNodeType(nt)
-                setEnv(nt === 'EXTERNAL_CLOUD' ? 'external' : 'render')
+                const cp = e.target.value
+                setCloudProvider(cp)
+                setEnv(cp === 'render' ? 'render' : 'external')
+                setNodeType(cp === 'render' ? 'RENDER_SERVICE' : 'EXTERNAL_CLOUD')
               }}
               className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
             >
-              <option value="RENDER_SERVICE">RENDER_SERVICE</option>
-              <option value="RENDER_API">RENDER_API</option>
-              <option value="EXTERNAL_CLOUD">EXTERNAL_CLOUD (Koyeb / HF Spaces)</option>
+              <option value="render">Render</option>
+              <option value="aws">AWS</option>
+              <option value="gcp">GCP</option>
+              <option value="azure">Azure</option>
+              <option value="vercel">Vercel</option>
+              <option value="netlify">Netlify</option>
+              <option value="railway">Railway</option>
+              <option value="flyio">Fly.io</option>
+              <option value="digitalocean">DigitalOcean</option>
+              <option value="docker">Docker</option>
+              <option value="kubernetes">Kubernetes</option>
+              <option value="linux">Linux / On-Premise</option>
+            </select>
+            <select
+              value={platform}
+              onChange={(e) => setPlatform(e.target.value)}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+            >
+              <option value="web_service">web_service</option>
+              <option value="ec2">ec2</option>
+              <option value="gce">gce</option>
+              <option value="azure_vm">azure_vm</option>
+              <option value="serverless">serverless</option>
+              <option value="container">container</option>
+              <option value="k8s_pod">k8s_pod</option>
+              <option value="linux_server">linux_server</option>
+            </select>
+            <select
+              value={monitoringMethod}
+              onChange={(e) => setMonitoringMethod(e.target.value as 'both' | 'agentless' | 'agent')}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-sm text-white"
+            >
+              <option value="both">Agent + External Probe</option>
+              <option value="agentless">Agentless Probe Only</option>
+              <option value="agent">Internal Agent Only</option>
             </select>
             <input
               type="url"
@@ -174,7 +213,9 @@ export function InfrastructurePage() {
                   <Server className="h-5 w-5 text-sky-400" />
                   <div>
                     <h3 className="text-sm font-semibold text-white">{n.name}</h3>
-                    <p className="text-xs text-slate-400">{n.hostname}</p>
+                    <p className="text-xs text-slate-400">
+                      {n.cloud_provider.toUpperCase()} · {n.platform} · {n.hostname}
+                    </p>
                   </div>
                 </div>
                 <div className="flex flex-wrap items-center gap-1.5">
@@ -185,6 +226,10 @@ export function InfrastructurePage() {
                 </div>
               </div>
               {n.health_url && <p className="mt-2 text-xs text-slate-400">Health URL: {n.health_url}</p>}
+              <p className="mt-1 text-xs text-slate-400">
+                Mode: {n.monitoring_method} · DNS: {n.dns_resolved == null ? '—' : n.dns_resolved ? 'OK' : 'FAIL'} · SSL Expiry:{' '}
+                {n.ssl_expiry_days != null ? `${n.ssl_expiry_days}d` : '—'} · Uptime: {n.uptime_percent != null ? `${n.uptime_percent}%` : '—'}
+              </p>
               {n.environment === 'aws' && (
                 <p className="mt-2 text-xs font-medium text-amber-300">AWS EC2 Verification: NOT VERIFIED</p>
               )}

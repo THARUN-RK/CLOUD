@@ -3,12 +3,14 @@ import type {
   AnomalyEvent,
   AnomalyStatistics,
   AuditLogEntry,
+  CloudIntegration,
   FailureInjection,
   HybridSummary,
   IncidentItem,
   MetricItem,
   NodeItem,
   OptimizationRecommendation,
+  ProviderCapabilities,
   RecoveryAction,
   Role,
   User,
@@ -153,8 +155,12 @@ export const api = {
   registerNode: (payload: {
     name: string
     hostname: string
-    environment: 'local' | 'aws' | 'render' | 'external'
-    node_type: 'RENDER_API' | 'RENDER_SERVICE' | 'EXTERNAL_CLOUD' | 'AWS'
+    environment: string
+    cloud_provider?: string
+    platform?: string
+    application_name?: string | null
+    monitoring_method?: 'agentless' | 'agent' | 'both'
+    node_type: string
     health_url?: string | null
     render_service_id?: string | null
     is_simulated: boolean
@@ -240,6 +246,29 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
+
+  // Cloud Integrations
+  getProviders: () => request<ProviderCapabilities[]>('/api/v1/integrations/providers'),
+  getIntegrations: () => request<CloudIntegration[]>('/api/v1/integrations'),
+  createIntegration: (payload: {
+    name: string
+    provider: string
+    auth_method: string
+    credentials: Record<string, string>
+  }) =>
+    request<CloudIntegration>('/api/v1/integrations', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  testIntegration: (id: string) =>
+    request<CloudIntegration>(`/api/v1/integrations/${id}/test`, { method: 'POST' }),
+  discoverIntegration: (id: string) =>
+    request<{ discovered: Array<{ resource_id: string; name: string; platform: string; health_url?: string; status: string }> }>(
+      `/api/v1/integrations/${id}/discover`,
+      { method: 'POST' },
+    ),
+  deleteIntegration: (id: string) =>
+    request<void>(`/api/v1/integrations/${id}`, { method: 'DELETE' }),
 
   // Failure Injections & Audit
   getFailureInjections: () => request<FailureInjection[]>('/api/v1/failures/injections'),

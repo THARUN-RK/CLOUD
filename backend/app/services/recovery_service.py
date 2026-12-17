@@ -11,12 +11,15 @@ from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.security import decrypt_credentials
 from app.models.allowlist import RenderServiceAllowlist
 from app.models.audit import AuditLog
 from app.models.incident import IncidentTimeline
+from app.models.integration import CloudIntegration
 from app.models.node import Node
 from app.models.recovery import RecoveryAction
 from app.models.user import User
+from app.providers.registry import get_adapter
 from app.services.render_provider import RenderApiProvider, RenderProviderError
 
 
@@ -81,6 +84,12 @@ def propose_recovery(
     is_simulated: bool = False,
 ) -> RecoveryAction:
     settings = get_settings()
+    adapter = get_adapter(node.cloud_provider)
+    if adapter is not None and not adapter.capabilities.supports_restart:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Recovery restart is unsupported for provider '{node.cloud_provider}'",
+        )
     _get_allowlisted_service(db, target_container)
 
     cutoff = datetime.now(timezone.utc) - timedelta(seconds=settings.RECOVERY_COOLDOWN_SECONDS)
@@ -104,7 +113,9 @@ def propose_recovery(
         incident_id=incident_id,
         node_id=node.id,
         target_container=target_container,
+        provider=node.cloud_provider,
         action_type=action_type,
+        action_supported=True,
         status="proposed",
         proposed_by=user.id,
         is_simulated=is_simulated or node.is_simulated,

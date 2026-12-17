@@ -1,4 +1,4 @@
-"""Pydantic v2 schemas for nodes and telemetry metrics (All-Render)."""
+"""Pydantic v2 schemas for universal multi-cloud nodes and telemetry metrics."""
 
 from datetime import datetime
 from typing import Any, Literal
@@ -6,17 +6,25 @@ import uuid
 
 from pydantic import BaseModel, ConfigDict, Field
 
-NodeType = Literal["RENDER_API", "RENDER_SERVICE", "EXTERNAL_CLOUD", "AWS"]
+NodeType = Literal["RENDER_API", "RENDER_SERVICE", "EXTERNAL_CLOUD", "AWS", "VM", "CONTAINER", "KUBERNETES", "SERVERLESS"]
 
 
 class NodeRegisterRequest(BaseModel):
     name: str = Field(min_length=2, max_length=120)
     hostname: str = Field(min_length=1, max_length=255)
     ip_address: str | None = Field(default=None, max_length=64)
-    environment: Literal["local", "aws", "render", "external"] = "render"
+    environment: Literal["local", "aws", "render", "external", "production", "staging", "dev"] = "render"
+    cloud_provider: str = Field(default="render", max_length=32)
+    platform: str = Field(default="web_service", max_length=64)
+    application_name: str | None = Field(default=None, max_length=120)
+    region: str | None = Field(default=None, max_length=64)
+    monitoring_method: Literal["agentless", "agent", "both"] = "both"
+    integration_id: uuid.UUID | None = None
+    external_resource_id: str | None = Field(default=None, max_length=128)
     node_type: NodeType = "RENDER_SERVICE"
     health_url: str | None = Field(default=None, max_length=512)
     render_service_id: str | None = Field(default=None, max_length=128)
+    probe_interval_seconds: int = Field(default=30, ge=5, le=3600)
     is_simulated: bool = False
     os_info: str | None = Field(default=None, max_length=255)
     cpu_cores: int | None = Field(default=None, ge=1)
@@ -32,12 +40,23 @@ class NodeOut(BaseModel):
     hostname: str
     ip_address: str | None
     environment: str
+    cloud_provider: str
+    platform: str
+    application_name: str | None
+    region: str | None
+    monitoring_method: str
+    integration_id: uuid.UUID | None
+    external_resource_id: str | None
     node_type: str
     health_url: str | None
     render_service_id: str | None
+    probe_interval_seconds: int
     probe_status: str
     last_probe_at: datetime | None
     consecutive_failures: int
+    ssl_expiry_days: float | None
+    dns_resolved: bool | None
+    uptime_percent: float | None
     is_simulated: bool
     status: str
     os_info: str | None
@@ -54,14 +73,20 @@ class NodeRegisterResponse(BaseModel):
 
 
 class MetricIngestRequest(BaseModel):
-    cpu_percent: float = Field(ge=0.0, le=100.0)
-    memory_percent: float = Field(ge=0.0, le=100.0)
+    cpu_percent: float = Field(ge=0.0, le=100.0, default=0.0)
+    memory_percent: float = Field(ge=0.0, le=100.0, default=0.0)
     disk_percent: float = Field(ge=0.0, le=100.0, default=0.0)
     net_rx_bytes: float = Field(ge=0.0, default=0.0)
     net_tx_bytes: float = Field(ge=0.0, default=0.0)
     uptime_seconds: float = Field(ge=0.0, default=0.0)
     app_latency_ms: float | None = Field(default=None, ge=0.0)
     error_rate: float = Field(ge=0.0, le=100.0, default=0.0)
+    request_count: int = Field(ge=0, default=0)
+    http_status: int | None = None
+    ssl_expiry_days: float | None = None
+    dns_ok: bool | None = None
+    availability: float | None = None
+    metric_availability: dict[str, bool] | None = None
     source: str = Field(default="container_agent", max_length=32)
     container_restarts: int = Field(ge=0, default=0)
     container_health: dict[str, Any] | None = None
@@ -82,6 +107,12 @@ class MetricOut(BaseModel):
     uptime_seconds: float
     app_latency_ms: float | None
     error_rate: float
+    request_count: int
+    http_status: int | None
+    ssl_expiry_days: float | None
+    dns_ok: bool | None
+    availability: float | None
+    metric_availability: dict[str, bool] | None
     source: str
     container_restarts: int
     container_health: dict[str, Any] | None

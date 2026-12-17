@@ -5,7 +5,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api.routes import anomaly, audit, auth, failures, incidents, metrics, nodes, optimization, recovery, ws
+from app.api.routes import anomaly, audit, auth, failures, incidents, integrations, metrics, nodes, optimization, recovery, ws
 from app.core.config import get_settings
 from app.core.logging import setup_logging
 from app.middleware.audit import AuditLogMiddleware
@@ -63,6 +63,7 @@ app.include_router(incidents.router, prefix="/api/v1")
 app.include_router(recovery.router, prefix="/api/v1")
 app.include_router(failures.router, prefix="/api/v1")
 app.include_router(optimization.router, prefix="/api/v1")
+app.include_router(integrations.router, prefix="/api/v1")
 
 
 @app.get("/health", tags=["health"])
