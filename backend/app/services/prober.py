@@ -27,6 +27,29 @@ logger = logging.getLogger("cloudsentry.prober")
 _ACTIVE_PROBE_IDS: set[uuid.UUID] = set()
 
 
+def derive_health_url(
+    service_url: str | None,
+    hostname: str | None = None,
+    cloud_provider: str | None = None,
+) -> str | None:
+    """Derive a default external health-check URL when health_url is not explicitly set."""
+    if service_url and service_url.strip():
+        cleaned = service_url.strip()
+        prov = (cloud_provider or "").lower()
+        if "github.io" in cleaned.lower() or prov in {"vercel", "netlify", "custom"}:
+            return cleaned
+        return f"{cleaned.rstrip('/')}/health"
+    if hostname and "." in hostname:
+        candidate = hostname.strip()
+        if not candidate.startswith(("http://", "https://")):
+            candidate = f"https://{candidate}"
+        try:
+            return validate_external_url(candidate)
+        except ValueError:
+            return None
+    return None
+
+
 def _ensure_utc(dt: datetime | None) -> datetime | None:
     if dt is None:
         return None
@@ -98,8 +121,6 @@ async def _execute_probe(
     prev_status = node.probe_status
     prev_probe_at = _ensure_utc(node.last_probe_at)
 
-    validate_external_url(node.health_url or "")
-
     dns_ok: bool | None = None
     ssl_days: float | None = None
     if check_tls_dns:
@@ -113,6 +134,7 @@ async def _execute_probe(
     detail = "ok"
 
     try:
+        validate_external_url(node.health_url or "")
         if http_client is not None:
             resp = await http_client.get(node.health_url, timeout=settings.PROBE_TIMEOUT_SECONDS, follow_redirects=False)
         else:
@@ -148,6 +170,15 @@ async def _execute_probe(
             node.consecutive_failures += 1
             node.status = "unhealthy"
             detail = f"http_{resp.status_code}"
+
+    except ValueError as exc:
+        latency_ms = round((time.perf_counter() - start) * 1000, 2)
+        node.consecutive_failures += 1
+        error_rate = 100.0
+        availability = 0.0
+        new_status = "UNHEALTHY"
+        node.status = "unhealthy"
+        detail = f"invalid_url: {exc}"
 
     except (httpx.TimeoutException, httpx.ConnectError, httpx.RequestError) as exc:
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
@@ -263,9 +294,11 @@ async def probe_all_render_services() -> None:
         )
         async with httpx.AsyncClient(follow_redirects=False) as client:
             for node in nodes:
-                if not node.health_url and node.service_url:
-                    node.health_url = f"{node.service_url.rstrip('/')}/health"
-                    db.commit()
+                if not node.health_url:
+                    derived = derive_health_url(node.service_url, node.hostname, node.cloud_provider)
+                    if derived:
+                        node.health_url = derived
+                        db.commit()
                 if not node.health_url:
                     continue
                 last_p = _ensure_utc(node.last_probe_at)

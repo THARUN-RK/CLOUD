@@ -227,3 +227,84 @@ def test_http_status_health_check_mapping_200_302_404_500_503_and_ws(
 
     hc = client.get(f"/api/v1/nodes/{node_id}/health-checks", headers=headers).json()
     assert [m["http_status"] for m in hc] == [200, 302, 404, 500, 503]
+
+
+def test_github_pages_render_and_custom_503_independent_probing(client: TestClient, db_session: Session) -> None:
+    """Verify Render API, Custom 503, GitHub Pages, and hostname-only services all derive valid health_urls and never stay UNKNOWN."""
+    headers = _create_user_headers(client, db_session, "gh_render_op", "operator")
+
+    # 1. Render service with service_url -> derives /health
+    r1 = client.post(
+        "/api/v1/nodes/register",
+        headers=headers,
+        json={
+            "name": "cloud1st-api-test",
+            "hostname": "cloud1st.onrender.com",
+            "service_url": "https://cloud1st.onrender.com",
+            "cloud_provider": "render",
+            "environment": "render",
+        },
+    ).json()["node"]
+    assert r1["health_url"] == "https://cloud1st.onrender.com/health"
+
+    # 2. Custom URL -> preserves exact URL (no /health appended)
+    r2 = client.post(
+        "/api/v1/nodes/register",
+        headers=headers,
+        json={
+            "name": "httpbin-503-test",
+            "hostname": "httpbin.org",
+            "service_url": "https://httpbin.org/status/503",
+            "cloud_provider": "custom",
+            "environment": "external",
+        },
+    ).json()["node"]
+    assert r2["health_url"] == "https://httpbin.org/status/503"
+
+    # 3. GitHub Pages URL -> preserves exact URL (no /health appended)
+    r3 = client.post(
+        "/api/v1/nodes/register",
+        headers=headers,
+        json={
+            "name": "FarmWise AI",
+            "hostname": "tharun-rk.github.io",
+            "service_url": "https://tharun-rk.github.io/FARMWISE-AI/",
+            "cloud_provider": "render",
+            "environment": "production",
+        },
+    ).json()["node"]
+    assert r3["health_url"] == "https://tharun-rk.github.io/FARMWISE-AI/"
+
+    # 4. Hostname-only service -> derives https://<hostname>
+    r4 = client.post(
+        "/api/v1/nodes/register",
+        headers=headers,
+        json={
+            "name": "Network Intrusion Detection",
+            "hostname": "nid.onrender.com",
+            "cloud_provider": "render",
+            "environment": "render",
+        },
+    ).json()["node"]
+    assert r4["health_url"] == "https://nid.onrender.com"
+
+    from conftest import TestingSessionLocal
+
+    async def fake_get(url: str, **kwargs):
+        resp = MagicMock()
+        resp.status_code = 503 if "503" in url else 200
+        return resp
+
+    with patch("app.services.prober.SessionLocal", TestingSessionLocal):
+        with patch("app.services.prober.httpx.AsyncClient") as mock_client_cls:
+            mc = AsyncMock()
+            mc.__aenter__.return_value = mc
+            mc.get.side_effect = fake_get
+            mock_client_cls.return_value = mc
+            asyncio.run(probe_all_render_services())
+
+    nodes = {n["name"]: n for n in client.get("/api/v1/nodes", headers=headers).json()}
+    assert nodes["cloud1st-api-test"]["app_state"] == "HEALTHY"
+    assert nodes["httpbin-503-test"]["app_state"] == "UNHEALTHY"
+    assert nodes["FarmWise AI"]["app_state"] == "HEALTHY"
+    assert nodes["Network Intrusion Detection"]["app_state"] == "HEALTHY"

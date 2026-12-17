@@ -23,7 +23,7 @@ from app.schemas.monitoring import (
     NodeUpdateRequest,
 )
 from app.services.anomaly_service import analyze_node_metrics
-from app.services.prober import probe_node
+from app.services.prober import derive_health_url, probe_node
 from app.services.ws_manager import ws_manager
 
 router = APIRouter(prefix="/nodes", tags=["nodes"])
@@ -53,8 +53,8 @@ def register_node(
 
     raw_key = generate_node_api_key()
     derived_health_url = payload.health_url
-    if not derived_health_url and payload.service_url:
-        derived_health_url = f"{payload.service_url.rstrip('/')}/health"
+    if not derived_health_url:
+        derived_health_url = derive_health_url(payload.service_url, payload.hostname, payload.cloud_provider)
 
     node = Node(
         name=payload.name,
@@ -137,8 +137,10 @@ def update_node(
         updates["cloud_provider"] = updates["cloud_provider"].lower()
     for field, value in updates.items():
         setattr(node, field, value)
-    if not node.health_url and node.service_url:
-        node.health_url = f"{node.service_url.rstrip('/')}/health"
+    if not node.health_url:
+        derived = derive_health_url(node.service_url, node.hostname, node.cloud_provider)
+        if derived:
+            node.health_url = derived
 
     db.commit()
     db.refresh(node)
@@ -310,9 +312,11 @@ async def trigger_node_probe(
 ) -> dict:
     """Trigger an immediate external /health probe for a node (with DNS & SSL checks)."""
     node = _require_node_access(db.get(Node, node_id), current_user)
-    if not node.health_url and node.service_url:
-        node.health_url = f"{node.service_url.rstrip('/')}/health"
-        db.commit()
+    if not node.health_url:
+        derived = derive_health_url(node.service_url, node.hostname, node.cloud_provider)
+        if derived:
+            node.health_url = derived
+            db.commit()
     if node.is_paused:
         node.is_paused = False
         db.commit()
