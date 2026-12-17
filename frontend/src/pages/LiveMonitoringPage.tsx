@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { Activity, AlertTriangle, Cpu, Globe, Radio } from 'lucide-react'
+import { Activity, AlertTriangle, BrainCircuit, Cpu, Globe, Radio } from 'lucide-react'
 import { api, getAccessToken, getWsBaseUrl } from '../lib/api'
-import type { IncidentItem, MetricItem, NodeItem } from '../types/api'
+import type { AnomalyEvent, IncidentItem, MetricItem, NodeItem } from '../types/api'
 import {
   EmptyState,
   ErrorBanner,
@@ -14,27 +14,36 @@ import {
   StatusBadge,
 } from '../components/Badges'
 
-export function LiveMonitoringPage() {
+export function LiveMonitoringPage({ initialNodeId }: { initialNodeId?: string } = {}) {
   const [nodes, setNodes] = useState<NodeItem[]>([])
-  const [selectedNodeId, setSelectedNodeId] = useState<string>('')
+  const [selectedNodeId, setSelectedNodeId] = useState<string>(initialNodeId || '')
   const [agentMetrics, setAgentMetrics] = useState<MetricItem[]>([])
   const [probeHistory, setProbeHistory] = useState<MetricItem[]>([])
+  const [anomalies, setAnomalies] = useState<AnomalyEvent[]>([])
   const [incidents, setIncidents] = useState<IncidentItem[]>([])
   const [wsConnected, setWsConnected] = useState(false)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (initialNodeId) {
+      setSelectedNodeId(initialNodeId)
+    }
+  }, [initialNodeId])
 
   const loadNodeDetails = useCallback((nodeId: string) => {
     if (!nodeId) return
     Promise.all([
       api.getMetricHistory(nodeId, 80),
       api.getNodeHealthChecks(nodeId, 30).catch(() => null),
+      api.getAnomalyHistory(100).catch(() => []),
       api.getIncidents(),
       api.getNodes(),
     ])
-      .then(([allMetrics, probeRows, allIncidents, allNodes]) => {
+      .then(([allMetrics, probeRows, allAnomalies, allIncidents, allNodes]) => {
         setAgentMetrics(allMetrics.filter((m) => m.source !== 'probe'))
         setProbeHistory(probeRows ?? allMetrics.filter((m) => m.source === 'probe'))
+        setAnomalies(allAnomalies.filter((a) => a.node_id === nodeId))
         setIncidents(allIncidents.filter((i) => i.node_id === nodeId))
         setNodes(allNodes)
       })
@@ -46,11 +55,11 @@ export function LiveMonitoringPage() {
       .getNodes()
       .then((n) => {
         setNodes(n)
-        if (n.length > 0) setSelectedNodeId(n[0].id)
+        if (!initialNodeId && n.length > 0) setSelectedNodeId(n[0].id)
       })
       .catch((e) => setError(e instanceof Error ? e.message : 'Failed to load nodes'))
       .finally(() => setLoading(false))
-  }, [])
+  }, [initialNodeId])
 
   useEffect(() => {
     if (selectedNodeId) {
@@ -105,6 +114,7 @@ export function LiveMonitoringPage() {
   const probeChartData = probeHistory.map((m) => ({
     time: new Date(m.recorded_at).toLocaleTimeString(),
     latency: m.app_latency_ms ?? 0,
+    availability: m.availability ?? 0,
     errorRate: m.error_rate,
   }))
 
@@ -262,6 +272,22 @@ export function LiveMonitoringPage() {
             </div>
 
             <div className="rounded-xl border border-slate-800 bg-[#111827] p-5">
+              <h3 className="mb-4 text-sm font-semibold text-white">External Availability / Uptime (%)</h3>
+              <div className="h-64">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={probeChartData}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#1f2937" />
+                    <XAxis dataKey="time" stroke="#9ca3af" fontSize={11} />
+                    <YAxis domain={[0, 100]} stroke="#9ca3af" fontSize={11} />
+                    <Tooltip contentStyle={{ backgroundColor: '#111827', borderColor: '#374151' }} />
+                    <Legend />
+                    <Line type="monotone" dataKey="availability" stroke="#10b981" dot={false} strokeWidth={2} name="Availability %" />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-800 bg-[#111827] p-5 lg:col-span-2">
               <h3 className="mb-3 text-sm font-semibold text-white">Recent Health-Check History</h3>
               <div className="max-h-64 overflow-y-auto">
                 <table className="w-full text-left text-xs">
@@ -290,6 +316,30 @@ export function LiveMonitoringPage() {
                 </table>
               </div>
             </div>
+          </div>
+        )}
+      </div>
+
+      {/* Service Anomaly History */}
+      <div className="rounded-xl border border-slate-800 bg-[#111827] p-5">
+        <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-white">
+          <BrainCircuit className="h-4 w-4 text-amber-400" /> Service Anomaly History
+        </h2>
+        {anomalies.length === 0 ? (
+          <EmptyState title="No anomalies recorded for this service" subtitle="IsolationForest and Z-score events for this service appear here." />
+        ) : (
+          <div className="space-y-2">
+            {anomalies.slice(0, 6).map((a) => (
+              <div key={a.id} className="flex items-center justify-between rounded-lg border border-slate-800 bg-slate-900/60 p-3 text-xs">
+                <div>
+                  <p className="font-medium text-white">
+                    {a.detector} · score={a.anomaly_score} · {a.is_anomaly ? 'ANOMALY' : 'NORMAL'}
+                  </p>
+                  <p className="text-slate-400">{new Date(a.detected_at).toLocaleString()}</p>
+                </div>
+                <SeverityBadge severity={a.severity} />
+              </div>
+            ))}
           </div>
         )}
       </div>

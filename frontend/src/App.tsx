@@ -95,6 +95,12 @@ function ColdStartBanner() {
 function Shell() {
   const { user, loading, logout } = useAuth()
   const [page, setPage] = useState<PageKey>('overview')
+  const [selectedServiceId, setSelectedServiceId] = useState<string>('')
+
+  const openServiceDetails = (nodeId: string) => {
+    setSelectedServiceId(nodeId)
+    setPage('live')
+  }
 
   if (loading) {
     return (
@@ -121,13 +127,13 @@ function Shell() {
   const renderPage = () => {
     switch (page) {
       case 'overview':
-        return <OverviewPage />
+        return <OverviewPage onOpenService={openServiceDetails} />
       case 'infrastructure':
-        return <InfrastructurePage />
+        return <InfrastructurePage onOpenService={openServiceDetails} />
       case 'integrations':
         return <CloudIntegrationsPage />
       case 'live':
-        return <LiveMonitoringPage />
+        return <LiveMonitoringPage initialNodeId={selectedServiceId} />
       case 'anomaly':
         return <AnomalyPage />
       case 'rca':

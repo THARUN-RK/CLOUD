@@ -29,10 +29,18 @@ from app.services.ws_manager import ws_manager
 router = APIRouter(prefix="/nodes", tags=["nodes"])
 
 
+def _require_node_access(node: Node | None, current_user: User) -> Node:
+    if node is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    if current_user.role != "admin" and node.owner_id not in (None, current_user.id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not authorized for this service")
+    return node
+
+
 @router.post("/register", response_model=NodeRegisterResponse, status_code=status.HTTP_201_CREATED)
 def register_node(
     payload: NodeRegisterRequest,
-    _: User = Depends(require_roles("admin", "operator")),
+    current_user: User = Depends(require_roles("admin", "operator")),
     db: Session = Depends(get_db),
 ) -> NodeRegisterResponse:
     """Register a monitored node and return its per-node API key once (hashed at rest)."""
@@ -64,6 +72,9 @@ def register_node(
         service_url=payload.service_url,
         health_url=derived_health_url,
         render_service_id=payload.render_service_id,
+        description=payload.description,
+        is_paused=False,
+        owner_id=current_user.id,
         probe_interval_seconds=payload.probe_interval_seconds,
         probe_status="UNKNOWN",
         is_simulated=payload.is_simulated,
@@ -82,21 +93,26 @@ def register_node(
 
 @router.get("", response_model=list[NodeOut])
 def list_nodes(
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Node]:
-    """List all registered nodes."""
-    return list(db.scalars(select(Node).order_by(Node.created_at.desc())).all())
+    """List all registered nodes authorized for the current user."""
+    stmt = select(Node).order_by(Node.created_at.desc())
+    if current_user.role == "operator":
+        stmt = stmt.where((Node.owner_id.is_(None)) | (Node.owner_id == current_user.id))
+    return list(db.scalars(stmt).all())
 
 
 @router.get("/{node_id}", response_model=NodeOut)
 def get_node(
     node_id: uuid.UUID,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Node:
     """Get a single node by ID."""
     node = db.get(Node, node_id)
+    if current_user.role == "operator":
+        return _require_node_access(node, current_user)
     if node is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
     return node
@@ -106,19 +122,19 @@ def get_node(
 def update_node(
     node_id: uuid.UUID,
     payload: NodeUpdateRequest,
-    _: User = Depends(require_roles("admin", "operator")),
+    current_user: User = Depends(require_roles("admin", "operator")),
     db: Session = Depends(get_db),
 ) -> Node:
     """Update monitoring configuration for a registered node."""
-    node = db.get(Node, node_id)
-    if node is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    node = _require_node_access(db.get(Node, node_id), current_user)
 
     updates = payload.model_dump(exclude_unset=True)
     if "name" in updates and updates["name"] != node.name:
         dup = db.scalar(select(Node).where(Node.name == updates["name"]))
         if dup is not None:
             raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=f"Node '{updates['name']}' already exists")
+    if "cloud_provider" in updates and updates["cloud_provider"]:
+        updates["cloud_provider"] = updates["cloud_provider"].lower()
     for field, value in updates.items():
         setattr(node, field, value)
 
@@ -127,17 +143,63 @@ def update_node(
     return node
 
 
+@router.delete("/{node_id}", status_code=status.HTTP_204_NO_CONTENT)
+def delete_node(
+    node_id: uuid.UUID,
+    current_user: User = Depends(require_roles("admin", "operator")),
+    db: Session = Depends(get_db),
+) -> None:
+    """Delete a monitored service and its associated history."""
+    node = _require_node_access(db.get(Node, node_id), current_user)
+    db.delete(node)
+    db.commit()
+
+
+@router.post("/{node_id}/pause", response_model=NodeOut)
+async def pause_node_monitoring(
+    node_id: uuid.UUID,
+    current_user: User = Depends(require_roles("admin", "operator")),
+    db: Session = Depends(get_db),
+) -> Node:
+    """Pause automated health checks for a service."""
+    node = _require_node_access(db.get(Node, node_id), current_user)
+    node.is_paused = True
+    db.commit()
+    db.refresh(node)
+    await ws_manager.broadcast(
+        {"event": "probe_updated", "data": {"node_id": str(node.id), "app_state": node.app_state, "is_paused": True}},
+        owner_id=node.owner_id,
+    )
+    return node
+
+
+@router.post("/{node_id}/resume", response_model=NodeOut)
+async def resume_node_monitoring(
+    node_id: uuid.UUID,
+    current_user: User = Depends(require_roles("admin", "operator")),
+    db: Session = Depends(get_db),
+) -> Node:
+    """Resume automated health checks for a service."""
+    node = _require_node_access(db.get(Node, node_id), current_user)
+    node.is_paused = False
+    db.commit()
+    db.refresh(node)
+    await ws_manager.broadcast(
+        {"event": "probe_updated", "data": {"node_id": str(node.id), "app_state": node.app_state, "is_paused": False}},
+        owner_id=node.owner_id,
+    )
+    return node
+
+
 @router.get("/{node_id}/health-checks", response_model=list[MetricOut])
 def get_node_health_checks(
     node_id: uuid.UUID,
     limit: int = Query(default=50, ge=1, le=500),
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> list[Metric]:
     """Return chronological external health-check history for a node."""
-    node = db.get(Node, node_id)
-    if node is None:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    _require_node_access(db.get(Node, node_id), current_user)
     rows = list(
         db.scalars(
             select(Metric)
@@ -214,7 +276,8 @@ async def ingest_node_metrics(
             "event": "metric_ingested",
             "node_name": node.name,
             "data": metric_out.model_dump(mode="json"),
-        }
+        },
+        owner_id=node.owner_id,
     )
 
     try:
@@ -228,7 +291,8 @@ async def ingest_node_metrics(
                     "severity": event.severity,
                     "incident_created": incident_created,
                     "incident_id": str(incident_id) if incident_id else None,
-                }
+                },
+                owner_id=node.owner_id,
             )
     except Exception:
         pass

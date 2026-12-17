@@ -4,7 +4,9 @@ from datetime import datetime
 from typing import Any, Literal
 import uuid
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from app.core.security import validate_external_url
 
 NodeType = Literal["RENDER_API", "RENDER_SERVICE", "EXTERNAL_CLOUD", "AWS", "VM", "CONTAINER", "KUBERNETES", "SERVERLESS"]
 
@@ -25,6 +27,7 @@ class NodeRegisterRequest(BaseModel):
     service_url: str | None = Field(default=None, max_length=512)
     health_url: str | None = Field(default=None, max_length=512)
     render_service_id: str | None = Field(default=None, max_length=128)
+    description: str | None = Field(default=None, max_length=1000)
     probe_interval_seconds: int = Field(default=30, ge=5, le=3600)
     is_simulated: bool = False
     os_info: str | None = Field(default=None, max_length=255)
@@ -32,17 +35,34 @@ class NodeRegisterRequest(BaseModel):
     memory_total_mb: float | None = Field(default=None, gt=0)
     disk_total_gb: float | None = Field(default=None, gt=0)
 
+    @field_validator("service_url", "health_url")
+    @classmethod
+    def _validate_urls(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        return validate_external_url(v)
+
 
 class NodeUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=120)
     hostname: str | None = Field(default=None, min_length=1, max_length=255)
     environment: Literal["local", "aws", "render", "external", "production", "staging", "dev"] | None = None
+    cloud_provider: str | None = Field(default=None, max_length=32)
+    platform: str | None = Field(default=None, max_length=64)
     application_name: str | None = Field(default=None, max_length=120)
     monitoring_method: Literal["agentless", "agent", "both"] | None = None
     service_url: str | None = Field(default=None, max_length=512)
     health_url: str | None = Field(default=None, max_length=512)
     render_service_id: str | None = Field(default=None, max_length=128)
+    description: str | None = Field(default=None, max_length=1000)
     probe_interval_seconds: int | None = Field(default=None, ge=5, le=3600)
+
+    @field_validator("service_url", "health_url")
+    @classmethod
+    def _validate_urls(cls, v: str | None) -> str | None:
+        if v is None or not v.strip():
+            return None
+        return validate_external_url(v)
 
 
 class NodeOut(BaseModel):
@@ -64,6 +84,9 @@ class NodeOut(BaseModel):
     service_url: str | None
     health_url: str | None
     render_service_id: str | None
+    description: str | None
+    is_paused: bool
+    owner_id: uuid.UUID | None
     probe_interval_seconds: int
     probe_status: str
     app_state: str

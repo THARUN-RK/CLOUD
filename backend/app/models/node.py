@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 import uuid
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Uuid
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, Uuid
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.config import get_settings
@@ -30,6 +30,11 @@ class Node(TimestampMixin, Base):
     service_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     health_url: Mapped[str | None] = mapped_column(String(512), nullable=True)
     render_service_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    is_paused: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
     probe_interval_seconds: Mapped[int] = mapped_column(Integer, nullable=False, default=30)
     probe_status: Mapped[str] = mapped_column(String(32), nullable=False, default="UNKNOWN")
     last_probe_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
@@ -55,14 +60,17 @@ class Node(TimestampMixin, Base):
 
     @property
     def app_state(self) -> str:
-        """Normalized application state: ONLINE, OFFLINE, SLEEPING / COLD START, DEGRADED, UNKNOWN."""
+        """Normalized service status: HEALTHY, DEGRADED, UNHEALTHY, OFFLINE, SLEEPING / COLD_START, UNKNOWN."""
+        if self.is_paused:
+            return "UNKNOWN"
         mapping = {
-            "HEALTHY": "ONLINE",
-            "ONLINE": "ONLINE",
+            "HEALTHY": "HEALTHY",
+            "ONLINE": "HEALTHY",
+            "DEGRADED": "DEGRADED",
+            "UNHEALTHY": "UNHEALTHY",
             "UNREACHABLE": "OFFLINE",
             "OFFLINE": "OFFLINE",
-            "SLEEPING/COLD_START": "SLEEPING / COLD START",
-            "DEGRADED": "DEGRADED",
+            "SLEEPING/COLD_START": "SLEEPING / COLD_START",
             "UNKNOWN": "UNKNOWN",
         }
         if self.last_probe_at is None and self.last_telemetry_at is None:

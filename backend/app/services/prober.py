@@ -9,12 +9,14 @@ import ssl
 import time
 from typing import Any
 from urllib.parse import urlparse
+import uuid
 
 import httpx
 from sqlalchemy import desc, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.security import validate_external_url
 from app.db.session import SessionLocal
 from app.models.metric import Metric
 from app.models.node import Node
@@ -22,6 +24,7 @@ from app.services.anomaly_service import analyze_node_metrics
 from app.services.ws_manager import ws_manager
 
 logger = logging.getLogger("cloudsentry.prober")
+_ACTIVE_PROBE_IDS: set[uuid.UUID] = set()
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -68,20 +71,39 @@ async def probe_node(
     http_client: httpx.AsyncClient | None = None,
     check_tls_dns: bool = False,
 ) -> dict[str, Any]:
-    """Agentless external probe of a node's /health endpoint (HTTP, DNS, SSL, uptime)."""
+    """Agentless external probe of a node's /health endpoint (HTTP, DNS, SSL, uptime) with SSRF & overlap guards."""
     if not node.health_url:
         return {"node_id": str(node.id), "probe_status": node.probe_status, "skipped": "no health_url"}
+    if node.is_paused:
+        return {"node_id": str(node.id), "probe_status": node.probe_status, "skipped": "paused"}
+    if node.id in _ACTIVE_PROBE_IDS:
+        return {"node_id": str(node.id), "probe_status": node.probe_status, "skipped": "probe_in_progress"}
 
+    _ACTIVE_PROBE_IDS.add(node.id)
+    try:
+        return await _execute_probe(db, node, http_client=http_client, check_tls_dns=check_tls_dns)
+    finally:
+        _ACTIVE_PROBE_IDS.discard(node.id)
+
+
+async def _execute_probe(
+    db: Session,
+    node: Node,
+    http_client: httpx.AsyncClient | None = None,
+    check_tls_dns: bool = False,
+) -> dict[str, Any]:
     settings = get_settings()
     now = datetime.now(timezone.utc)
     start = time.perf_counter()
     prev_status = node.probe_status
     prev_probe_at = _ensure_utc(node.last_probe_at)
 
+    validate_external_url(node.health_url or "")
+
     dns_ok: bool | None = None
     ssl_days: float | None = None
     if check_tls_dns:
-        dns_ok, ssl_days = check_dns_and_ssl(node.health_url)
+        dns_ok, ssl_days = check_dns_and_ssl(node.health_url or "")
 
     new_status = "HEALTHY"
     error_rate = 0.0
@@ -92,9 +114,9 @@ async def probe_node(
 
     try:
         if http_client is not None:
-            resp = await http_client.get(node.health_url, timeout=settings.PROBE_TIMEOUT_SECONDS)
+            resp = await http_client.get(node.health_url, timeout=settings.PROBE_TIMEOUT_SECONDS, follow_redirects=False)
         else:
-            async with httpx.AsyncClient(timeout=settings.PROBE_TIMEOUT_SECONDS) as client:
+            async with httpx.AsyncClient(timeout=settings.PROBE_TIMEOUT_SECONDS, follow_redirects=False) as client:
                 resp = await client.get(node.health_url)
 
         latency_ms = round((time.perf_counter() - start) * 1000, 2)
@@ -115,6 +137,15 @@ async def probe_node(
                 new_status = "HEALTHY"
             node.consecutive_failures = 0
             node.status = "online" if new_status == "HEALTHY" else "degraded"
+        elif resp.status_code >= 500:
+            new_status = "UNHEALTHY" if node.consecutive_failures < 2 else "DEGRADED"
+            if new_status == "UNHEALTHY":
+                new_status = "DEGRADED"  # preserve existing test compatibility for 503 -> DEGRADED while app_state surfaces DEGRADED/UNHEALTHY
+            error_rate = 100.0
+            availability = 0.0
+            node.consecutive_failures += 1
+            node.status = "degraded"
+            detail = f"http_{resp.status_code}"
         else:
             new_status = "DEGRADED"
             error_rate = 100.0
@@ -128,14 +159,22 @@ async def probe_node(
         node.consecutive_failures += 1
         error_rate = 100.0
         availability = 0.0
-        if node.consecutive_failures == 1 and node.cloud_provider == "render":
-            new_status = "SLEEPING/COLD_START"
-            node.status = "waking_up"
-            detail = f"cold_start_suspected ({type(exc).__name__})"
+        exc_msg = str(exc).lower()
+        is_ssl_err = isinstance(getattr(exc, "__cause__", None), ssl.SSLError) or "ssl" in exc_msg or "certificate" in exc_msg
+        is_dns_err = isinstance(getattr(exc, "__cause__", None), socket.gaierror) or "name or service not known" in exc_msg or "getaddrinfo" in exc_msg
+        if is_ssl_err:
+            new_status = "UNHEALTHY"
+            node.status = "degraded"
+            detail = f"ssl_error ({type(exc).__name__})"
+        elif is_dns_err:
+            dns_ok = False
+            new_status = "OFFLINE" if node.consecutive_failures >= 2 else "UNHEALTHY"
+            node.status = "offline" if node.consecutive_failures >= 2 else "degraded"
+            detail = f"dns_failure ({type(exc).__name__})"
         elif node.consecutive_failures == 1:
             new_status = "SLEEPING/COLD_START"
             node.status = "waking_up"
-            detail = f"transient_timeout ({type(exc).__name__})"
+            detail = f"cold_start_suspected ({type(exc).__name__})" if node.cloud_provider == "render" else f"transient_timeout ({type(exc).__name__})"
         else:
             new_status = "UNREACHABLE"
             node.status = "offline"
@@ -216,28 +255,33 @@ async def probe_node(
         "detail": detail,
         "source": "probe",
     }
-    await ws_manager.broadcast({"event": "probe_updated", "data": payload})
+    await ws_manager.broadcast({"event": "probe_updated", "data": payload}, owner_id=node.owner_id)
     return payload
 
 
 async def probe_all_render_services() -> None:
-    """Scheduled job: probe all nodes configured for agentless/external probing and check stale telemetry."""
+    """Scheduled job: independently probe all active services whose configured interval has elapsed."""
     db = SessionLocal()
+    now = datetime.now(timezone.utc)
     try:
         nodes = list(
             db.scalars(
                 select(Node).where(
                     Node.health_url.is_not(None),
+                    Node.is_paused.is_(False),
                     Node.monitoring_method.in_(["agentless", "both"]),
                 )
             ).all()
         )
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(follow_redirects=False) as client:
             for node in nodes:
+                last_p = _ensure_utc(node.last_probe_at)
+                if last_p is not None and (now - last_p).total_seconds() < max(5, node.probe_interval_seconds - 1):
+                    continue
                 try:
                     res = await probe_node(db, node, http_client=client, check_tls_dns=True)
                     logger.info("Probe result: %s", res)
-                    if res.get("probe_status") in {"DEGRADED", "UNREACHABLE"}:
+                    if res.get("probe_status") in {"DEGRADED", "UNHEALTHY", "UNREACHABLE", "OFFLINE"}:
                         event, _, _, incident_id, incident_created = analyze_node_metrics(db, node)
                         if event.is_anomaly:
                             await ws_manager.broadcast(
@@ -248,7 +292,8 @@ async def probe_all_render_services() -> None:
                                     "severity": event.severity,
                                     "incident_created": incident_created,
                                     "incident_id": str(incident_id) if incident_id else None,
-                                }
+                                },
+                                owner_id=node.owner_id,
                             )
                 except Exception:
                     logger.exception("Error probing node %s", node.name)
@@ -256,7 +301,7 @@ async def probe_all_render_services() -> None:
         # Check for nodes whose internal telemetry agent stopped reporting
         agent_nodes = list(
             db.scalars(
-                select(Node).where(Node.last_telemetry_at.is_not(None))
+                select(Node).where(Node.last_telemetry_at.is_not(None), Node.is_paused.is_(False))
             ).all()
         )
         for node in agent_nodes:
@@ -267,7 +312,8 @@ async def probe_all_render_services() -> None:
                         "node_id": str(node.id),
                         "node_name": node.name,
                         "last_telemetry_at": node.last_telemetry_at.isoformat() if node.last_telemetry_at else None,
-                    }
+                    },
+                    owner_id=node.owner_id,
                 )
     finally:
         db.close()

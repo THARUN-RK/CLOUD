@@ -26,6 +26,9 @@ export interface NodeItem {
   service_url: string | null
   health_url: string | null
   render_service_id: string | null
+  description: string | null
+  is_paused: boolean
+  owner_id: string | null
   probe_interval_seconds: number
   probe_status: string
   app_state: 'ONLINE' | 'OFFLINE' | 'SLEEPING / COLD START' | 'DEGRADED' | 'UNKNOWN' | string

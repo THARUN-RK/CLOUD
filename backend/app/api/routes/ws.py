@@ -49,7 +49,7 @@ async def metrics_stream(
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    await ws_manager.connect(websocket)
+    await ws_manager.connect(websocket, user_id=user.id, role=user.role)
     try:
         await websocket.send_json({"event": "connected", "username": user.username})
         while True:

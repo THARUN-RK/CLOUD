@@ -4,8 +4,11 @@ import base64
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import ipaddress
 import secrets
+import socket
 from typing import Any
+from urllib.parse import urlparse
 import uuid
 
 import bcrypt
@@ -112,3 +115,59 @@ def decode_token(token: str) -> dict[str, Any]:
         )
     except InvalidTokenError as exc:
         raise exc
+
+
+_FORBIDDEN_HOSTS = {
+    "localhost",
+    "localhost.localdomain",
+    "0.0.0.0",
+    "metadata.google.internal",
+    "metadata",
+}
+
+
+def _is_blocked_ip(ip_str: str) -> bool:
+    ip = ipaddress.ip_address(ip_str)
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def validate_external_url(url: str) -> str:
+    """Validate that an external monitoring URL uses http(s) and does not target localhost/private/metadata IPs (SSRF guard)."""
+    cleaned = url.strip()
+    parsed = urlparse(cleaned)
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("URL must use http or https scheme")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise ValueError("URL must include a valid hostname")
+    if host in _FORBIDDEN_HOSTS or host.endswith(".localhost") or host.endswith(".local"):
+        raise ValueError(f"Blocked internal/localhost hostname: {host}")
+
+    try:
+        if _is_blocked_ip(host):
+            raise ValueError(f"Blocked private or loopback IP address: {host}")
+        return cleaned
+    except ValueError as exc:
+        if "Blocked private" in str(exc):
+            raise
+
+    # If hostname resolves via DNS, ensure none of the resolved IPs are private/loopback/link-local
+    try:
+        infos = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80))
+        for info in infos:
+            addr = info[4][0]
+            if _is_blocked_ip(addr):
+                raise ValueError(f"Hostname '{host}' resolves to blocked internal IP '{addr}'")
+    except socket.gaierror:
+        # Unresolvable external hostname (e.g. offline test or transient DNS) is allowed at registration;
+        # probe_node will record DNS failure when probing.
+        pass
+
+    return cleaned

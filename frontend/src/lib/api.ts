@@ -123,6 +123,9 @@ async function request<T>(path: string, options: RequestInit = {}, retries = 2, 
         }
         throw new Error(detail)
       }
+      if (resp.status === 204) {
+        return undefined as T
+      }
       return resp.json() as Promise<T>
     } catch (err) {
       clearTimeout(timer)
@@ -191,6 +194,7 @@ export const api = {
     service_url?: string | null
     health_url?: string | null
     render_service_id?: string | null
+    description?: string | null
     probe_interval_seconds?: number
     is_simulated: boolean
   }) =>
@@ -204,11 +208,14 @@ export const api = {
       name?: string
       hostname?: string
       environment?: string
+      cloud_provider?: string
+      platform?: string
       application_name?: string | null
       monitoring_method?: 'agentless' | 'agent' | 'both'
       service_url?: string | null
       health_url?: string | null
       render_service_id?: string | null
+      description?: string | null
       probe_interval_seconds?: number
     },
   ) =>
@@ -216,6 +223,12 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
+  deleteNode: (nodeId: string) =>
+    request<void>(`/api/v1/nodes/${nodeId}`, { method: 'DELETE' }),
+  pauseNode: (nodeId: string) =>
+    request<NodeItem>(`/api/v1/nodes/${nodeId}/pause`, { method: 'POST' }),
+  resumeNode: (nodeId: string) =>
+    request<NodeItem>(`/api/v1/nodes/${nodeId}/resume`, { method: 'POST' }),
   probeNode: (nodeId: string) =>
     request<Record<string, unknown>>(`/api/v1/nodes/${nodeId}/probe`, { method: 'POST' }),
   getNodeHealthChecks: (nodeId: string, limit = 50) =>

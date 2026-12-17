@@ -23,7 +23,7 @@ async def lifespan(_: FastAPI):
         scheduler.add_job(
             probe_all_render_services,
             "interval",
-            seconds=settings.PROBE_INTERVAL_SECONDS,
+            seconds=min(10, settings.PROBE_INTERVAL_SECONDS),
             id="render_service_prober",
             replace_existing=True,
             max_instances=1,
